@@ -1411,7 +1411,7 @@ phone_layout_tests() {
         _phone_fail "$name" "line widths $w1/$w2 exceed COLUMNS-1 (45)"
     elif ! _has "$l2" "5h " || ! _has "$l2" "7d "; then
         _phone_fail "$name" "line 2 missing 5h/7d: $l2"
-    elif _has "$l2" "Opus" || _has "$l2" "of 1000k"; then
+    elif _has "$l2" "Opus"; then
         _phone_fail "$name" "line 2 still carries wide-layout segments: $l2"
     else _phone_pass "$name"; fi
 
@@ -1420,7 +1420,7 @@ phone_layout_tests() {
     _phone_run "$out" "$err" COLUMNS=200 CC_STATUSLINE_RL_CACHE="$SCRATCH/ph2.cache"
     l2=$(_rl_l2 "$out")
     if [ -s "$err" ]; then _phone_fail "$name" "non-empty stderr: $(head -1 "$err")"
-    elif ! _has "$l2" "of 1000k"; then
+    elif ! _has "$l2" "Opus"; then
         _phone_fail "$name" "wide viewport lost the context segment: $l2"
     else _phone_pass "$name"; fi
 
@@ -1438,7 +1438,7 @@ phone_layout_tests() {
     _phone_run "$out" "$err" COLUMNS=200 STATUSLINE_LAYOUT=phone CC_STATUSLINE_RL_CACHE="$SCRATCH/ph4.cache"
     l2=$(_rl_l2 "$out")
     if [ -s "$err" ]; then _phone_fail "$name" "non-empty stderr: $(head -1 "$err")"
-    elif _has "$l2" "of 1000k"; then
+    elif _has "$l2" "Opus"; then
         _phone_fail "$name" "STATUSLINE_LAYOUT=phone still rendered the wide line 2: $l2"
     else _phone_pass "$name"; fi
 
@@ -1462,7 +1462,7 @@ phone_layout_tests() {
         CC_STATUSLINE_RL_CACHE="$SCRATCH/ph7.cache"
     l2=$(_rl_l2 "$out")
     if [ -s "$err" ]; then _phone_fail "$name" "non-empty stderr: $(head -1 "$err")"
-    elif _has "$l2" "of 1000k"; then
+    elif _has "$l2" "Opus"; then
         _phone_fail "$name" "layout file ignored, wide line 2 rendered: $l2"
     else _phone_pass "$name"; fi
 
@@ -1472,7 +1472,7 @@ phone_layout_tests() {
         STATUSLINE_LAYOUT=wide CC_STATUSLINE_RL_CACHE="$SCRATCH/ph8.cache"
     l2=$(_rl_l2 "$out")
     if [ -s "$err" ]; then _phone_fail "$name" "non-empty stderr: $(head -1 "$err")"
-    elif ! _has "$l2" "of 1000k"; then
+    elif ! _has "$l2" "Opus"; then
         _phone_fail "$name" "env var did not override the layout file: $l2"
     else _phone_pass "$name"; fi
 
@@ -2358,14 +2358,14 @@ env_hardening_tests() {
         | env COLUMNS=070 XDG_CONFIG_HOME="$SCRATCH/xdg-empty" \
               CC_STATUSLINE_RL_CACHE="$SCRATCH/cols-pad.cache" bash "$STATUSLINE" ) >"$out" 2>"$err"
     if [ -s "$err" ]; then _rl_fail "$name" "non-empty stderr: $(head -1 "$err")"
-    elif ! _has "$(_rl_l2 "$out")" "of 1000k"; then
+    elif ! _has "$(_rl_l2 "$out")" "Opus"; then
         _rl_fail "$name" "COLUMNS=070 was read as octal (56): layout flipped to phone"
     else _rl_pass "$name"; fi
 
     # The stdin JSON reaches the same arithmetic sinks as the environment does.
     # Narrower threat model (it needs control of what Claude Code sends, not
     # just the process env), identical mechanism: context_window_size lands in
-    # CTX_SIZE_K=$((CTX_SIZE / 1000)) and total_duration_ms in
+    # CTX_SIZE=$(_gate_int ...) and total_duration_ms in
     # TOTAL_SEC=$((DURATION_MS / 1000)).
     local field
     for field in ctx dur; do
@@ -2408,7 +2408,7 @@ env_hardening_tests() {
         _rl_fail "$name" "COMMAND EXECUTION: layout file contents ran"
     elif [ -s "$err" ]; then _rl_fail "$name" "non-empty stderr: $(head -1 "$err")"
     elif [ "$lines" -ne 2 ]; then _rl_fail "$name" "expected 2 lines, got $lines"
-    elif ! _has "$(_rl_l2 "$out")" "of 1000k"; then
+    elif ! _has "$(_rl_l2 "$out")" "Opus"; then
         _rl_fail "$name" "unrecognized layout value was not ignored (expected the wide render)"
     else _rl_pass "$name"; fi
 }
@@ -2876,7 +2876,7 @@ context_hold_tests() {
             if ! _has "$l2" "${pct}%"; then reason="expected ${pct}% on line 2: $l2"
             elif [ "$stale" = "1" ] && ! _has "$raw" "${dim}${pct}%"; then reason="expected dim ${pct}%"
             elif [ "$stale" = "0" ] && _has "$raw" "${dim}${pct}%"; then reason="unexpected dim ${pct}%"
-            elif [ "$stale" = "1" ] && [ "$pct" != "0" ] && _has "$l2" "of " \
+            elif [ "$stale" = "1" ] && [ "$pct" != "0" ] && ! _has "$l2" "ctx ${pct}%" \
                 && _has "$raw" "▰" && ! _has "$raw" "${dim}▰"; then reason="stale bar not dim"
             elif [ "$stale" = "0" ] && _has "$raw" "${dim}▰"; then reason="fresh bar drawn dim"
             fi
@@ -2914,9 +2914,12 @@ context_hold_tests() {
     if [ "$mode" = "-rw-------" ]; then _rl_pass ctx-capture-snapshot-mode
     else _rl_fail ctx-capture-snapshot-mode "snapshot mode $mode"; fi
     _ctx_run "$(_ctx_json $S $M "$tr" $W zero)"; _ctx_expect ctx-capture-zero-held 21 1 present
-    if _has "$l2" "of 872k"; then _rl_pass ctx-capture-zero-capacity
-    else _rl_fail ctx-capture-zero-capacity "capacity not native: $l2"; fi
+    # A held value has no live counters, so the token pair stays hidden.
+    if ! _has "$l2" "/872k"; then _rl_pass ctx-capture-zero-no-pair
+    else _rl_fail ctx-capture-zero-no-pair "held render showed a token pair: $l2"; fi
     _ctx_run "$(_ctx_json $S $M "$tr" $W pos21)"; _ctx_expect ctx-capture-recovered 21 0 present
+    if _has "$l2" "21% · 181k/872k"; then _rl_pass ctx-capture-recovered-pair
+    else _rl_fail ctx-capture-recovered-pair "live token pair missing: $l2"; fi
     if _has "$raw" "${sage}21%"; then _rl_pass ctx-capture-recovered-color
     else _rl_fail ctx-capture-recovered-color "21% not in its normal color"; fi
     # Ordinary appended lines, including a parseable message that merely
@@ -3421,6 +3424,54 @@ synthwave_cell_tests() {
     if _has "$(cat "$out")" $'\e[48;2;255;42;109m' && _has "$(cat "$out")" $'\e[48;2;5;217;232m'; then
         _rl_pass synthwave-bright-endpoints
     else _rl_fail synthwave-bright-endpoints "bright gradient endpoint absent"; fi
+}
+
+# Context token pair: the native percentage is compaction progress (CC >=
+# v2.1.336), paired with measured tokens over the model's full window.
+ctx_pair_tests() {
+    local d="$SCRATCH/ctx-pair" out err l2 name
+    mkdir -p "$d"; out="$d/out"; err="$d/err"
+    _pair_json() {  # <pct> <window-json> <current_usage-json>
+        printf '{"model":{"display_name":"Claude Opus 5.5","id":"claude-opus-5-5"},"cwd":"/home/test/pair",'
+        printf '"context_window":{"used_percentage":%s,"remaining_percentage":%s,' "$1" "$((100 - $1))"
+        printf '"context_window_size":%s,"current_usage":%s},' "$2" "$3"
+        printf '"cost":{"total_duration_ms":300000},"session_id":"ctx-pair"}'
+    }
+    _pair_use() { printf '{"input_tokens":%s,"output_tokens":7,"cache_creation_input_tokens":%s,"cache_read_input_tokens":%s}' "$1" "$2" "$3"; }
+    _pair_run() {  # <json> [env...]
+        local json="$1"; shift
+        ( cd "$SCRATCH" && printf '%s' "$json" | env CC_STATUSLINE_RL_CACHE="$d/rl" \
+            CC_STATUSLINE_CTX_CACHE="$d/ctx" STATUSLINE_WIDTH=130 COLUMNS=200 "$@" bash "$STATUSLINE" ) >"$out" 2>"$err"
+        l2=$(_rl_l2 "$out")
+    }
+    _pair_case() {  # <name> <want-substring> <reject-substring> <json> [env...]
+        local nm="$1" want="$2" reject="$3" json="$4"; shift 4
+        _pair_run "$json" "$@"
+        if [ -s "$err" ]; then _rl_fail "$nm" "non-empty stderr: $(head -1 "$err")"
+        elif [ "$(wc -l <"$out" | tr -d ' ')" -ne 2 ]; then _rl_fail "$nm" "expected 2 lines"
+        elif [ -n "$want" ] && ! _has "$l2" "$want"; then _rl_fail "$nm" "missing '$want': $l2"
+        elif [ -n "$reject" ] && _has "$l2" "$reject"; then _rl_fail "$nm" "unexpected '$reject': $l2"
+        else _rl_pass "$nm"; fi
+    }
+    # Compaction-relative percentage (75513 of ~400k) beside full-window tokens.
+    _pair_case ctx-pair-compact-window "19% · 76k/1M" "of 1000k" \
+        "$(_pair_json 19 1000000 "$(_pair_use 13 500 75000)")"
+    _pair_case ctx-pair-200k "60% · 120k/200k" "" "$(_pair_json 60 200000 "$(_pair_use 120000 0 0)")"
+    _pair_case ctx-pair-round-to-m "99% · 1M/1M" "1000k" "$(_pair_json 99 1000000 "$(_pair_use 999700 0 0)")"
+    _pair_case ctx-pair-decimal-m "62% · 1.2M/2M" "" "$(_pair_json 62 2000000 "$(_pair_use 1240000 0 0)")"
+    _pair_case ctx-pair-small "0% · 512/1M" "" "$(_pair_json 0 1000000 "$(_pair_use 512 0 0)")"
+    _pair_case ctx-pair-odd-window "5% · 6k/128k" "" "$(_pair_json 5 128000 "$(_pair_use 6400 0 0)")"
+    # Hidden: no response yet / after /compact, and any unvalidated input.
+    _pair_case ctx-pair-null-usage "0%" "/1M" "$(_pair_json 0 1000000 null)"
+    _pair_case ctx-pair-zero-usage "0%" "/1M" "$(_pair_json 0 1000000 "$(_pair_use 0 0 0)")"
+    _pair_case ctx-pair-bad-window "19%" "76k/" "$(_pair_json 19 '"1000000"' "$(_pair_use 75513 0 0)")"
+    _pair_case ctx-pair-zero-window "19%" "76k/" "$(_pair_json 19 0 "$(_pair_use 75513 0 0)")"
+    _pair_case ctx-pair-float-window "19%" "76k/" "$(_pair_json 19 1000000.5 "$(_pair_use 75513 0 0)")"
+    _pair_case ctx-pair-neg-counter "19%" "/1M" "$(_pair_json 19 1000000 "$(_pair_use -5 0 75513)")"
+    _pair_case ctx-pair-float-counter "19%" "/1M" "$(_pair_json 19 1000000 "$(_pair_use 1.5 0 75513)")"
+    # Phone keeps the bare percentage.
+    _pair_case ctx-pair-phone "ctx 19%" "76k" \
+        "$(_pair_json 19 1000000 "$(_pair_use 13 500 75000)")" STATUSLINE_LAYOUT=phone
 }
 
 # Classic's literal bytes come from main 108227a, with deterministic inputs.
@@ -4183,6 +4234,7 @@ update_check_tests
 cache_timer_tests
 context_hold_tests
 ctx_export_tests
+ctx_pair_tests
 fi
 if [ "${STATUSLINE_TEST_SCOPE:-}" != base ]; then
 classic_golden_tests

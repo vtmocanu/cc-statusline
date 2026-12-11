@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [v3.10.0] - 2026-12-11
+
+The context readout follows Claude Code's auto-compact window.
+
+### Changed
+- Line 2 shows context as `19% · 76k/1M` instead of `19% of 1000k`. Since Claude Code v2.1.336 the native percentage counts toward the auto-compact window when auto-compact is on (about 400k on most 1M models; the full window when it is off), while `context_window_size` still reports the full window, so the old label misread 19% of 400k as 19% of 1M. The percentage stays Claude Code's own (progress toward compaction); the pair is the measured input tokens over the full window. It is hidden before the first response, after `/compact`, and on held GPT values. The phone layout keeps `ctx NN%`.
+- Context export: README now documents that native `used_pct` is compaction-relative on Claude Code v2.1.336 and later when auto-compact is on. The record format is unchanged.
+
 ## [v3.9.0] - 2026-10-31
 
 Codex credit balance and GPT-6.1 usage estimates, with provider-aware profile badges and optional Claude 5h limits.
@@ -375,7 +383,8 @@ Initial public release. Imported from a private mackup repo where the script liv
 - Terminal tab title set from the topic or directory.
 - Width-aware truncation of K8s context, branch, and topic to keep line 1 under the soft limit before Claude Code's `cli-truncate` drops line 2.
 
-[Unreleased]: https://github.com/vtmocanu/cc-statusline/compare/v3.9.0...HEAD
+[Unreleased]: https://github.com/vtmocanu/cc-statusline/compare/v3.10.0...HEAD
+[v3.10.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.9.0...v3.10.0
 [v3.9.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.8.0...v3.9.0
 [v3.8.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.7.0...v3.8.0
 [v3.7.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.6.0...v3.7.0
