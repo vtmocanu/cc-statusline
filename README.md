@@ -402,7 +402,7 @@ One line of JSON, schema version 1:
 |---|---|
 | `v` | Schema version. Bumped only on a breaking change; new fields may be added within a version, so ignore unknown fields. |
 | `session_id` | Claude Code's session id (also the file name). Ids outside `[A-Za-z0-9._-]` (max 128) are never written. |
-| `used_pct` | Context fill as displayed, integer 0 to 100. With `source` `native` and Claude Code v2.1.336 or later it counts toward the auto-compact window, not `context_window_size`; use `used_tokens / context_window_size` for full-window occupancy. With `source` `tokens` it is `used_tokens` over `context_window_size`. |
+| `used_pct` | Context fill as displayed, integer 0 to 100. With `source` `native` and Claude Code v2.1.336 or later it counts toward the auto-compact window when auto-compact is on, and toward `context_window_size` when it is off; use `used_tokens / context_window_size` for full-window occupancy. With `source` `tokens` it is `used_tokens` over `context_window_size`. |
 | `used_tokens` | Input + cache-creation + cache-read tokens of the last response (output excluded), or `null` when not measured. |
 | `context_window_size` | Window size in tokens from Claude Code, or `null` when it sent no valid size. |
 | `source` | `native` (Claude Code's percentage), `tokens` (computed from token counts), `held` (a GPT pane re-showing its last value during an all-zero report), or `unknown` (no usable reading; `used_pct` is a display default). |

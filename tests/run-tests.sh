@@ -2876,7 +2876,7 @@ context_hold_tests() {
             if ! _has "$l2" "${pct}%"; then reason="expected ${pct}% on line 2: $l2"
             elif [ "$stale" = "1" ] && ! _has "$raw" "${dim}${pct}%"; then reason="expected dim ${pct}%"
             elif [ "$stale" = "0" ] && _has "$raw" "${dim}${pct}%"; then reason="unexpected dim ${pct}%"
-            elif [ "$stale" = "1" ] && [ "$pct" != "0" ] && _has "$l2" "of " \
+            elif [ "$stale" = "1" ] && [ "$pct" != "0" ] && ! _has "$l2" "ctx ${pct}%" \
                 && _has "$raw" "▰" && ! _has "$raw" "${dim}▰"; then reason="stale bar not dim"
             elif [ "$stale" = "0" ] && _has "$raw" "${dim}▰"; then reason="fresh bar drawn dim"
             fi
