@@ -789,7 +789,31 @@ if [ "${STATUSLINE_RL_SHARE:-1}" != "0" ] && [ "$GPT_EFFECTIVE_EARLY" != "1" ]; 
     fi
 fi
 
-CTX_SIZE_K=$((CTX_SIZE / 1000))
+# ── Context token pair ("76k/1M") ──────────────────────────────────────────
+# Since Claude Code v2.1.336 the native percentage counts against the
+# auto-compact window (about 400k on most 1M models), or against
+# context_window_size when auto-compact is off; stdin never reports that window.
+# So the percentage is shown as compaction progress, and the measured tokens
+# are paired with the model's full window instead of labelling the percentage
+# "of 1000k". The pair needs validated positive counters and a validated window;
+# it is hidden before the first response, after /compact (null or all-zero
+# usage) and on a held GPT value, whose live counters are zero.
+_fmt_tok() {  # integer tokens -> 512 | 76k | 1M | 1.2M
+    local n=$1 t
+    if [ "$n" -lt 1000 ]; then printf '%s' "$n"
+    elif [ "$n" -lt 999500 ]; then printf '%sk' "$(((n + 500) / 1000))"
+    else
+        t=$(((n + 50000) / 100000))
+        if [ $((t % 10)) -eq 0 ]; then printf '%sM' "$((t / 10))"
+        else printf '%s.%sM' "$((t / 10))" "$((t % 10))"; fi
+    fi
+}
+CTX_PAIR=""
+if [ "$CTX_STALE" != "1" ] && [[ "$CTX_SIZE_EXP" =~ ^[1-9][0-9]{0,8}$ ]] \
+    && [[ "$CTX_USAGE" =~ ^([0-9]{1,15})\ ([0-9]{1,15})\ ([0-9]{1,15})$ ]]; then
+    _ctx_tok=$((10#${BASH_REMATCH[1]} + 10#${BASH_REMATCH[2]} + 10#${BASH_REMATCH[3]}))
+    [ "$_ctx_tok" -gt 0 ] && CTX_PAIR="$(_fmt_tok "$_ctx_tok")/$(_fmt_tok "$CTX_SIZE_EXP")"
+fi
 # Max line width before Claude Code's cli-truncate drops line 2
 SAFE_WIDTH=$(_gate_int "${STATUSLINE_WIDTH:-110}" 110)
 # Width is measured in Unicode codepoints (see measure_cols), but Nerd Font
@@ -1823,7 +1847,8 @@ fi
 
 L2C="${RST}${CAP2_L}${BG2} ${L2_TXT}${NF_MODEL} ${MODEL} ${DOT2} ${EFFORT_CLR}${EFFORT}${B2}"
 [ -n "$PROFILE_LABEL" ] && L2C+=" ${DOT2} ${PROFILE_FG}${PROFILE_LABEL}${B2}"
-L2C+=" ${SEP2} ${L2_TXT}${NF_CLOCK} ${TIME_CLR}${TIME}${B2}${COST_SEG} ${SEP2} ${CTX_BAR} ${CTX_CLR}${PCT}%${B2} ${L2_TXT}of ${CTX_SIZE_K}k"
+L2C+=" ${SEP2} ${L2_TXT}${NF_CLOCK} ${TIME_CLR}${TIME}${B2}${COST_SEG} ${SEP2} ${CTX_BAR} ${CTX_CLR}${PCT}%${B2}"
+[ -n "$CTX_PAIR" ] && L2C+=" ${DOT2} ${L2_TXT}${CTX_PAIR}"
 
 # ── Rate-limit detail candidates (full / compact / minimal) ────────────────
 # Build all three tiers up front so the widest one that actually FITS can be
@@ -1872,7 +1897,7 @@ if [ "$RATE_READY" = "1" ]; then
 fi
 
 # ── Cache hit-rate candidate (lowest-priority line-2 element) ──────────────
-# Tucked right after the context size ("of 1000k ⚡ 92%"); only the percentage
+# Tucked right after the context ("76k/1M ⚡ 92%"); only the percentage
 # carries the inverted color (green = mostly cached/good, coral = cold). Empty
 # before the first API call and after /compact (current_usage null). Off by
 # default; opt IN with STATUSLINE_CACHE=1.

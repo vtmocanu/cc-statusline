@@ -145,7 +145,8 @@ GPT context hold: a GPT session (`gpt-6.1-sol`, 872k window) was captured
 sending 21%, then a context window whose four `current_usage` counters and both
 totals were 0 (used 0%, remaining 100%), then 21% again. The native source of
 that payload is not identified. The statusline holds the last valid value in
-dim gray for exactly that shape and only for GPT effective models. Limits:
+dim gray for exactly that shape and only for GPT effective models, without the
+live token pair (a held frame has no counters). Limits:
 
 - A value is stored only when the transcript has an assistant entry (its
   completion fields, such as `stop_reason`, are not checked) after its last
