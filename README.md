@@ -194,6 +194,7 @@ The key is the project root (resolved via `git rev-parse --show-toplevel`); the 
 | `CC_STATUSLINE_RL_KEY` | auto | Override the rate-limits cache account key (a label like `work`). Normally auto-detected from the session's `CLAUDE_CODE_OAUTH_TOKEN` (hashed, read from the parent `claude` process's exec-time environment since Claude Code consumes the variable). Set empty to force the shared unsuffixed cache. |
 | `STATUSLINE_GLYPH_MARGIN` | `3` | Columns reserved for Nerd Font glyphs that render double-width in some terminals. Set to `0` on a known mono-width font to reclaim them. |
 | `STATUSLINE_PROFILE` | `1` | Set to `0` to hide the account/profile badge (see below). |
+| `STATUSLINE_CCSWAP` | `1` | Set to `0` to hide the automatic [ccswap](https://github.com/errhythm/ccswap) account badge (see below). |
 | `STATUSLINE_CTX_EXPORT` | `0` | Set to `1` to write a per-session context record for other local tools (see [Context export](#context-export)). |
 | `CC_STATUSLINE_CTX_EXPORT_DIR` | `${XDG_STATE_HOME:-~/.local/state}/cc-statusline/ctx` | Override the context export directory. |
 | `STATUSLINE_DEBUG` | unset | Set to `1` to write stderr to `/tmp/statusline-debug.log`. |
@@ -320,7 +321,7 @@ full render anyway, pin it with `STATUSLINE_LAYOUT=wide`.
 
 Claude-only: Codex-detected sessions hide this badge, including when only the transcript identifies GPT, regardless of `STATUSLINE_GPT_LIMITS`. The badge identifies a Claude login, not the Codex account.
 
-Opt-in: create `~/.claude/profile-labels.json` with a `profiles` map and the badge shows which account a session is on (`· MM`), colored per profile. Entries are keyed by the account UUID from `~/.claude.json` (`.oauthAccount.accountUuid`, keychain logins), or, for sessions launched with `CLAUDE_CODE_OAUTH_TOKEN=... claude`, by the `cksum` hash of that token (the same key the per-account rate-limits cache uses; an unlabeled account shows `NNNNNN?` so you know what to add):
+Opt-in: create `~/.claude/profile-labels.json` with a `profiles` map and the badge shows which account a session is on (`· MM`), colored per profile. Entries are keyed by the account UUID from `~/.claude.json` (`.oauthAccount.accountUuid`, keychain logins; a session with `CLAUDE_CONFIG_DIR` set reads that directory's config instead), or, for sessions launched with `CLAUDE_CODE_OAUTH_TOKEN=... claude`, by the `cksum` hash of that token (the same key the per-account rate-limits cache uses; an unlabeled account shows `NNNNNN?` so you know what to add):
 
 ```json
 {
@@ -331,6 +332,12 @@ Opt-in: create `~/.claude/profile-labels.json` with a `profiles` map and the bad
   }
 }
 ```
+
+#### ccswap accounts
+
+If you manage several Claude Code logins with [ccswap](https://github.com/errhythm/ccswap), the badge appears automatically, with no `profile-labels.json` needed. It names the ccswap slot the session is logged in as: the slot's alias, or else a short name from its email (the local part, with the part after its first dot cut to three characters: `john.smith@acme.com` shows `john.smi`, `ops@acme.com` shows `ops`). The login is matched the way ccswap's own statusline matches it (`oauthAccount` email and organization in the config Claude Code reads, `CLAUDE_CONFIG_DIR` included, so `ccswap run` profiles show their own slot) against ccswap's `sequence.json`. It only reads local files: no network, no Keychain.
+
+It shows nothing when ccswap is not installed, the login matches no slot, or the session was started with `CLAUDE_CODE_OAUTH_TOKEN` (its login is not in the config). A label from `profile-labels.json` takes precedence. Set `STATUSLINE_CCSWAP=0` to turn it off.
 
 ### Session name and title
 

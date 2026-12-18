@@ -609,7 +609,8 @@ _rl_write() {
 # skip every Anthropic cache/compare/fetch operation below when GPT limits are on.
 _rl_token() {
     local tok="${CLAUDE_CODE_OAUTH_TOKEN:-}" pid=$$ i
-    if [ -z "$tok" ]; then
+    # CC_STATUSLINE_TOKEN_SCAN=0 (test seam) keeps the runner's own ancestors out.
+    if [ -z "$tok" ] && [ "${CC_STATUSLINE_TOKEN_SCAN:-1}" != "0" ]; then
         for i in 1 2 3 4 5 6; do
             pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ') || break
             [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null || break
@@ -627,7 +628,7 @@ _rl_token() {
     fi
     printf '%s' "$tok"
 }
-RL_TOK=""; RL_KEY=""
+RL_TOK=""; RL_KEY=""; RL_SCANNED=0
 if [ "${STATUSLINE_RL_SHARE:-1}" != "0" ]; then
     if [ -n "${CC_STATUSLINE_RL_CACHE:-}" ]; then
         # Explicit path override wins outright; skip the key scan.
@@ -636,7 +637,7 @@ if [ "${STATUSLINE_RL_SHARE:-1}" != "0" ]; then
         RL_KEY="${CC_STATUSLINE_RL_KEY//[^A-Za-z0-9._-]/}"
         RL_CACHE="$(_state_dir)/rate-limits${RL_KEY:+-$RL_KEY}"
     else
-        RL_TOK="$(_rl_token)"
+        RL_TOK="$(_rl_token)"; RL_SCANNED=1
         [ -n "$RL_TOK" ] && RL_KEY="$(printf '%s' "$RL_TOK" | cksum | cut -d' ' -f1 || echo 0)"
         RL_CACHE="$(_state_dir)/rate-limits${RL_KEY:+-$RL_KEY}"
     fi
@@ -1214,18 +1215,52 @@ if [ -n "$TRANSCRIPT_PATH" ] && [[ "$TRANSCRIPT_PATH" != */subagents/* ]] \
     fi
 fi
 
+# Global config resolution, shared by the profile and ccswap badges.
+_ccswap_root() {
+    if [ -n "${CC_STATUSLINE_CCSWAP_DIR:-}" ]; then
+        printf '%s' "$CC_STATUSLINE_CCSWAP_DIR"
+    elif [ "$(uname -s 2>/dev/null)" = "Linux" ]; then
+        # ccswap's XDG rule: unset, empty or non-absolute XDG_DATA_HOME is ignored.
+        # A leading ~ or ~user expands like Python's expanduser; an unknown
+        # user leaves it literal, hence non-absolute, hence the default.
+        local x="${XDG_DATA_HOME:-}" u h
+        if [[ "$x" == \~ || "$x" == \~/* ]]; then
+            x="${HOME}${x:1}"
+        elif [[ "$x" == "~"* ]]; then
+            u="${x%%/*}"; u="${u:1}"
+            h=$(getent passwd "$u" 2>/dev/null | cut -d: -f6)
+            [[ "$h" == /* ]] && x="${h}${x:${#u}+1}"
+        fi
+        [[ "$x" == /* ]] || x="$HOME/.local/share"
+        printf '%s' "${x%/}/claude-swap"
+    else
+        printf '%s' "$HOME/.claude-swap-backup"
+    fi
+}
+_claude_global_config() {
+    # Claude Code's choice between <config home>/.config.json (legacy) and
+    # (CLAUDE_CONFIG_DIR || HOME)/.claude.json, as ccswap's paths.py resolves it.
+    local legacy="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.config.json"
+    local global="${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
+    if [ -f "$legacy" ] && { [ -s "$legacy" ] || { [ -w "$legacy" ] && [ ! -e "$global" ]; }; }; then
+        printf '%s' "$legacy"
+    else
+        printf '%s' "$global"
+    fi
+}
 # ── Profile badge (opt-in: requires ~/.claude/profile-labels.json) ────────
 # Identifies which Claude Code account is logged in. Reads the active
-# account UUID directly from ~/.claude.json's .oauthAccount.accountUuid
+# account UUID directly from the global config's .oauthAccount.accountUuid
+# (~/.claude.json, or the CLAUDE_CONFIG_DIR / legacy .config.json equivalent)
 # (maintained by Claude Code itself; also swapped by tools like
 # claude-account-switcher). No network call, no Keychain access, fully
 # portable across macOS/Linux.
 #
 # Sessions launched with CLAUDE_CODE_OAUTH_TOKEN don't update ~/.claude.json,
 # so the UUID there would mislabel them. When the rate-limits account scan
-# detected a token (RL_KEY, the cksum hash above), the badge is looked up by
-# that hash instead: add a profiles entry keyed by the hash to label a token
-# account. Requires STATUSLINE_RL_SHARE enabled (the scan runs there).
+# detected a token (RL_KEY, the cksum hash above), or the badge's own scan
+# found one, the badge is looked up by that hash instead: add a profiles entry
+# keyed by the hash to label a token account.
 #
 # Hidden on Codex-detected effective models, including transcript corrections,
 # independently of STATUSLINE_GPT_LIMITS: this label identifies a Claude account.
@@ -1233,8 +1268,22 @@ fi
 # `enabled: false` is set in the JSON.
 PROFILE_LABEL=""
 PROFILE_COLOR=""
+PROFILE_HINT=0
 PROFILE_FILE="${HOME}/.claude/profile-labels.json"
-CLAUDE_STATE="${HOME}/.claude.json"
+# The config Claude Code reads (CLAUDE_CONFIG_DIR aware), so a profile session
+# is labelled by its own login, not the default one.
+CLAUDE_STATE="$(_claude_global_config)"
+CCSWAP_SEQ="$(_ccswap_root)/sequence.json"
+# The session's CLAUDE_CODE_OAUTH_TOKEN, resolved before either badge looks at
+# the config's login, which a token session does not use. The rate-limit scan
+# above finds it on an ancestor, but STATUSLINE_RL_SHARE=0 and the explicit RL
+# key/cache overrides skip that scan: scan here instead, only when a badge
+# could use the answer. SESSION_TOK_SCANNED records that the scan ran.
+SESSION_TOK="$RL_TOK"; SESSION_TOK_SCANNED="$RL_SCANNED"
+_session_tok_scan() {
+    [ "$SESSION_TOK_SCANNED" = "1" ] && return 0
+    SESSION_TOK="$(_rl_token)"; SESSION_TOK_SCANNED=1
+}
 if ! _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
     && [ "${STATUSLINE_PROFILE:-1}" != "0" ] && [ -r "$PROFILE_FILE" ] && [ -r "$CLAUDE_STATE" ]; then
     # Note: use `!= false` not `// true` — jq's `//` treats false as absent,
@@ -1242,7 +1291,17 @@ if ! _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
     PROFILE_ENABLED=$(jq -r '.enabled != false' "$PROFILE_FILE" 2>/dev/null)
     if [ "$PROFILE_ENABLED" = "true" ]; then
         UUID=$(jq -r '.oauthAccount.accountUuid // empty' "$CLAUDE_STATE" 2>/dev/null)
-        BADGE_ID="${RL_KEY:-$UUID}"
+        _session_tok_scan
+        # An explicit or scanned RL key wins; else a token session is keyed by
+        # its token's hash (the same key the rate-limit cache uses); else the
+        # config login's UUID.
+        if [ -n "$RL_KEY" ]; then
+            BADGE_ID="$RL_KEY"
+        elif [ -n "$SESSION_TOK" ]; then
+            BADGE_ID="$(printf '%s' "$SESSION_TOK" | cksum | cut -d' ' -f1 || echo 0)"
+        else
+            BADGE_ID="$UUID"
+        fi
         if [ -n "$BADGE_ID" ]; then
             PROFILE_LABEL=$(jq -r --arg u "$BADGE_ID" '.profiles[$u].label // ""' "$PROFILE_FILE" 2>/dev/null)
             PROFILE_COLOR=$(jq -r --arg u "$BADGE_ID" '.profiles[$u].color // "gray"' "$PROFILE_FILE" 2>/dev/null)
@@ -1251,7 +1310,77 @@ if ! _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
                 # user knows to add a profiles entry for it
                 PROFILE_LABEL="${BADGE_ID:0:6}?"
                 PROFILE_COLOR="gray"
+                PROFILE_HINT=1
             fi
+        fi
+    fi
+fi
+
+# ── ccswap account badge (automatic: only when ccswap's roster exists) ────
+# ccswap (github.com/errhythm/ccswap) keeps several Claude Code logins in
+# numbered slots and swaps the active one. When its roster exists, label the
+# session with the slot its login matches: the slot's alias, else a short name
+# from its email: the local part with everything after its first dot cut to
+# three characters (john.smith@acme.com -> john.smi, ops@acme.com -> ops). An
+# alias that is itself an email is shortened the same way. Matching
+# mirrors ccswap's own statusline: the session's oauthAccount {emailAddress,
+# organizationUuid} from the global config it reads (CLAUDE_CONFIG_DIR aware,
+# so a `ccswap run` profile resolves to its own slot) against sequence.json.
+# Local file reads only: no network, no Keychain.
+#
+# Fail closed, never guess: no roster, no login, or no matching slot shows
+# nothing, and so does a CLAUDE_CODE_OAUTH_TOKEN session, whose login the
+# config's oauthAccount does not reflect. A real profile-labels.json label wins;
+# the unknown-id hint ("abc123?") yields to a ccswap match. Hidden on
+# Codex-detected models like the profile badge.
+#   STATUSLINE_CCSWAP=0          disable
+#   CC_STATUSLINE_CCSWAP_DIR     override ccswap's backup root (test seam)
+if { [ -z "$PROFILE_LABEL" ] || [ "${PROFILE_HINT:-0}" = "1" ]; } \
+    && ! _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
+    && [ "${STATUSLINE_CCSWAP:-1}" != "0" ]; then
+    CCSWAP_CFG="$CLAUDE_STATE"
+    # Decide the token inside the same readability check that runs jq, so a
+    # roster appearing mid-render cannot skip the scan and still be read.
+    if [ -r "$CCSWAP_SEQ" ] && [ -r "$CCSWAP_CFG" ] && _session_tok_scan && [ -z "$SESSION_TOK" ]; then
+        # One jq pass over both files, each required to hold exactly one JSON
+        # object. The login email must be a non-empty string; organization
+        # UUIDs compare as "" when absent on either side, as ccswap compares
+        # them. Strings are cut as codepoint arrays (explode), because jq 1.7's
+        # string index() returns byte offsets that do not match its codepoint
+        # slices. A label with a control character or backslash is dropped: it
+        # would reach printf %b.
+        CCSWAP_LABEL=$(jq -rn --slurpfile c "$CCSWAP_CFG" --slurpfile s "$CCSWAP_SEQ" '
+            def str_or_empty: if . == null then "" else . end;
+            def short: explode
+                | (if index([64]) == null then . else .[0:rindex([64])] end)
+                | (index([46])) as $i
+                | (if $i == null then . else .[0:$i + 1] + .[$i + 1:$i + 4] end)
+                | implode;
+            def safe: (explode | all(.[]; . >= 32 and . != 127 and . != 92));
+            select(($c | length) == 1 and ($s | length) == 1
+                   and ($c[0] | type) == "object" and ($s[0] | type) == "object")
+            | ($c[0].oauthAccount) as $a
+            | select(($a | type) == "object")
+            | ($a.emailAddress) as $e
+            | ($a.organizationUuid | str_or_empty) as $o
+            | ($s[0]) as $q
+            | select(($e | type) == "string" and $e != "" and ($o | type) == "string"
+                     and ($q.sequence | type) == "array" and ($q.accounts | type) == "object")
+            | first($q.sequence[] | tostring as $n
+                    | $q.accounts[$n] | objects
+                    | select((.email | type) == "string" and .email == $e
+                             and (.organizationUuid | str_or_empty) == $o))
+            | (.alias | str_or_empty) as $al
+            | select(($al | type) == "string")
+            | (if $al == "" then (.email | short)
+               elif ($al | explode | index([64])) != null then ($al | short)
+               else $al end)
+            | select(. != "" and safe)
+        ' 2>/dev/null)
+        if [ -n "$CCSWAP_LABEL" ]; then
+            [ "$(_clen "$CCSWAP_LABEL")" -gt 24 ] && CCSWAP_LABEL="$(_head_cp "$CCSWAP_LABEL" 23)…"
+            PROFILE_LABEL="$CCSWAP_LABEL"
+            PROFILE_COLOR="cyan"
         fi
     fi
 fi
