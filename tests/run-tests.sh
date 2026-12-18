@@ -53,6 +53,9 @@ export XDG_CONFIG_HOME="$SCRATCH/xdg-empty"
 # would silently switch the account-keyed rate-limits cache path; drop it so
 # the rl-account-keyed test controls the token explicitly.
 unset CLAUDE_CODE_OAUTH_TOKEN
+# ...and the runner's ancestors may hold one too: no ancestor walk, except in
+# the tests that exercise it (CC_STATUSLINE_TOKEN_SCAN=1 there).
+export CC_STATUSLINE_TOKEN_SCAN=0
 # Badges read the config CLAUDE_CONFIG_DIR names: never the runner's own.
 unset CLAUDE_CONFIG_DIR
 
@@ -559,7 +562,7 @@ rate_limit_cache_tests() {
     mkdir -p "$statedir"
     printf '90|1700018000|70|1700200000|1699999990\n' > "$statedir/rate-limits-$tokhash"
     ( cd "$SCRATCH" && _rl_json 33 1700007000 11 1700077000 \
-        | XDG_RUNTIME_DIR="$state" CC_STATUSLINE_RL_CACHE="" \
+        | XDG_RUNTIME_DIR="$state" CC_STATUSLINE_RL_CACHE="" CC_STATUSLINE_TOKEN_SCAN=1 \
           CLAUDE_CODE_OAUTH_TOKEN="$tok" \
           bash -c 'env -u CLAUDE_CODE_OAUTH_TOKEN bash "$1"; exit $?' _ "$STATUSLINE" ) \
         >"$out" 2>"$err"
@@ -701,7 +704,7 @@ ccswap_badge_tests() {
             (cd "$SCRATCH" && _ccswap_json "$model" \
                 | env CLAUDE_CODE_OAUTH_TOKEN="$CCSWAP_ANCESTOR_TOK" bash -c '"$@"; exit $?' _ \
                   env -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_OAUTH_TOKEN HOME="$h" \
-                  STATUSLINE_CCSWAP=1 CC_STATUSLINE_CCSWAP_DIR="$root" \
+                  STATUSLINE_CCSWAP=1 CC_STATUSLINE_CCSWAP_DIR="$root" CC_STATUSLINE_TOKEN_SCAN=1 \
                   CC_STATUSLINE_RL_CACHE="$SCRATCH/ccswap.rl" COLUMNS="$cols" STATUSLINE_WIDTH=200 \
                   "$@" bash "$STATUSLINE") >"$out" 2>"$err" || rc=$?
         else

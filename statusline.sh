@@ -1285,16 +1285,13 @@ _session_tok_scan() {
     SESSION_TOK="$(_rl_token)"; SESSION_TOK_SCANNED=1
 }
 if ! _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
-    && [ "${STATUSLINE_PROFILE:-1}" != "0" ] && [ -r "$PROFILE_FILE" ]; then
-    _session_tok_scan
-fi
-if ! _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
     && [ "${STATUSLINE_PROFILE:-1}" != "0" ] && [ -r "$PROFILE_FILE" ] && [ -r "$CLAUDE_STATE" ]; then
     # Note: use `!= false` not `// true` — jq's `//` treats false as absent,
     # so `.enabled // true` would return true even when enabled is false.
     PROFILE_ENABLED=$(jq -r '.enabled != false' "$PROFILE_FILE" 2>/dev/null)
     if [ "$PROFILE_ENABLED" = "true" ]; then
         UUID=$(jq -r '.oauthAccount.accountUuid // empty' "$CLAUDE_STATE" 2>/dev/null)
+        _session_tok_scan
         # An explicit or scanned RL key wins; else a token session is keyed by
         # its token's hash (the same key the rate-limit cache uses); else the
         # config login's UUID.
