@@ -6,6 +6,9 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Automatic [ccswap](https://github.com/errhythm/ccswap) account badge: when ccswap's roster exists, line 2 names the slot the session's login matches (its alias, else a short email name such as `john.smi`). Local reads only, `CLAUDE_CONFIG_DIR` aware for `ccswap run` profiles, hidden for `CLAUDE_CODE_OAUTH_TOKEN` sessions and Codex models; a `profile-labels.json` label wins. Disable with `STATUSLINE_CCSWAP=0`.
+
 ## [v3.10.0] - 2026-12-11
 
 The context readout follows Claude Code's auto-compact window.

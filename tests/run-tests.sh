@@ -90,6 +90,9 @@ export CC_STATUSLINE_NOW=1700000000
 # (present on the maintainer's machine, absent in CI) can't change line-2
 # width between environments.
 export STATUSLINE_PROFILE=0
+# Same for the ccswap badge: never read the runner's real ccswap roster.
+export STATUSLINE_CCSWAP=0
+export CC_STATUSLINE_CCSWAP_DIR="$SCRATCH/no-ccswap"
 # Isolate HOME. The effort level falls back to `jq .effortLevel
 # ~/.claude/settings.json`, so the runner's own setting changes line 2's base
 # width (xhigh is 5 columns, medium is 6). That used to be cosmetic; since the
@@ -643,6 +646,86 @@ rate_limit_cache_tests() {
     elif [ -e "$sd16/rate-limits-acct16" ]; then
         _rl_fail "$name" "keyed cache seeded from stdin: $(cat "$sd16/rate-limits-acct16" 2>/dev/null)"
     else _rl_pass "$name"; fi
+}
+
+# ── ccswap account badge ────────────────────────────────────────────────────
+# The badge names the ccswap slot the session's login matches (alias, else the
+# short email name) and shows nothing whenever it cannot be sure.
+_ccswap_json() {
+    printf '{"model":{"display_name":"Model","id":"%s"},' "$1"
+    printf '"cwd":"/home/test/ccswap","context_window":{"remaining_percentage":50,'
+    printf '"context_window_size":1000000},"cost":{"total_duration_ms":300000},'
+    printf '"session_id":"ccswap-test","rate_limits":{'
+    printf '"five_hour":{"used_percentage":10,"resets_at":0},'
+    printf '"seven_day":{"used_percentage":20,"resets_at":0}}}'
+}
+_ccswap_login() {  # path email org
+    printf '{"oauthAccount":{"accountUuid":"11111111-2222-3333-4444-555555555555","emailAddress":"%s","organizationUuid":"%s"}}\n' "$2" "$3" >"$1"
+}
+
+ccswap_badge_tests() {
+    printf '\n'
+    printf 'ccswap account badge tests\n'
+    printf '%s\n' "------------------------------------------------------------"
+
+    local base="$SCRATCH/ccswap" out="$SCRATCH/ccswap.out" err="$SCRATCH/ccswap.err"
+    local h root l2 name want deny model cols
+    rm -rf "$base"
+    # Each case runs as: setup (shell code run in a subshell with $h and $root
+    # set), then a render; `want` must appear on line 2 and `deny` must not.
+    _ccswap_case() {  # name want deny model cols setup [env...]
+        name="ccswap-$1"; want="$2"; deny="$3"; model="$4"; cols="$5"
+        h="$base/$1/home"; root="$base/$1/roster"
+        mkdir -p "$h/.claude" "$root"
+        printf '%s\n' '{"activeAccountNumber":1,"sequence":[1,2,3,4],"accounts":{
+            "1":{"email":"alice.anderson@acme.com","organizationUuid":"org-a","alias":null},
+            "2":{"email":"bob@corp.io","organizationUuid":"org-b","alias":"work"},
+            "3":{"email":"carol@corp.io","organizationUuid":"","alias":"ops.team@corp.io"},
+            "4":{"email":"dave@else.com","organizationUuid":"org-d","alias":null}}}' >"$root/sequence.json"
+        _ccswap_login "$h/.claude.json" alice.anderson@acme.com org-a
+        (eval "$6") || { _rl_fail "$name" "setup failed"; return; }
+        shift 6
+        (cd "$SCRATCH" && _ccswap_json "$model" \
+            | env -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_OAUTH_TOKEN HOME="$h" \
+              STATUSLINE_CCSWAP=1 CC_STATUSLINE_CCSWAP_DIR="$root" \
+              CC_STATUSLINE_RL_CACHE="$SCRATCH/ccswap.rl" COLUMNS="$cols" STATUSLINE_WIDTH=200 \
+              "$@" bash "$STATUSLINE") >"$out" 2>"$err"
+        l2=$(_rl_l2 "$out")
+        if [ -s "$err" ]; then _rl_fail "$name" "non-empty stderr: $(head -1 "$err")"
+        elif [ -n "$want" ] && ! _has "$l2" "$want"; then _rl_fail "$name" "missing '$want': $l2"
+        elif [ -n "$deny" ] && _has "$l2" "$deny"; then _rl_fail "$name" "unexpected '$deny': $l2"
+        else _rl_pass "$name"; fi
+    }
+    local c=claude-opus-4-6
+    _ccswap_case short-email 'alice.and' 'alice.anderson' "$c" 200 ':'
+    _ccswap_case alias work 'bob@' "$c" 200 '_ccswap_login "$h/.claude.json" bob@corp.io org-b'
+    _ccswap_case alias-email-short 'ops.tea' 'ops.team' "$c" 200 '_ccswap_login "$h/.claude.json" carol@corp.io ""'
+    _ccswap_case alias-phone work '' "$c" 60 '_ccswap_login "$h/.claude.json" bob@corp.io org-b'
+    _ccswap_case org-mismatch '' 'alice.and' "$c" 200 '_ccswap_login "$h/.claude.json" alice.anderson@acme.com org-other'
+    _ccswap_case unknown-login '' 'dave' "$c" 200 '_ccswap_login "$h/.claude.json" dave@else.com org-a'
+    _ccswap_case no-dot-email dave 'dave@' "$c" 200 '_ccswap_login "$h/.claude.json" dave@else.com org-d'
+    _ccswap_case no-login '' '@' "$c" 200 'printf "{}\n" >"$h/.claude.json"'
+    _ccswap_case no-roster '' 'alice.and' "$c" 200 'rm -f "$root/sequence.json"'
+    _ccswap_case bad-roster '' 'alice.and' "$c" 200 'printf "not json\n" >"$root/sequence.json"'
+    _ccswap_case gpt-model '' 'alice.and' gpt-5.6-sol 200 ':' STATUSLINE_GPT_LIMITS=1 \
+        CC_STATUSLINE_GPT_CACHE="$SCRATCH/ccswap.gpt" CC_STATUSLINE_GPT_FETCH=/usr/bin/true
+    _ccswap_case disabled '' 'alice.and' "$c" 200 ':' STATUSLINE_CCSWAP=0
+    _ccswap_case token-session '' 'alice.and' "$c" 200 ':' CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-ccswap
+    # A `ccswap run` profile reads its own config home, not ~/.claude.json.
+    _ccswap_case config-dir work 'alice.and' "$c" 200 \
+        'mkdir -p "$h/prof" && _ccswap_login "$h/prof/.claude.json" bob@corp.io org-b' \
+        CLAUDE_CONFIG_DIR="$base/config-dir/home/prof"
+    # A non-empty legacy <config home>/.config.json wins over ~/.claude.json.
+    _ccswap_case legacy-config work 'alice.and' "$c" 200 \
+        '_ccswap_login "$h/.claude/.config.json" bob@corp.io org-b'
+    # A real profile label wins; the unknown-id hint yields to a ccswap match.
+    _ccswap_case profile-wins MINE 'alice.and' "$c" 200 \
+        'printf "%s\n" "{\"profiles\":{\"11111111-2222-3333-4444-555555555555\":{\"label\":\"MINE\"}}}" >"$h/.claude/profile-labels.json"' \
+        STATUSLINE_PROFILE=1
+    _ccswap_case hint-yields 'alice.and' '111111?' "$c" 200 \
+        'printf "%s\n" "{\"profiles\":{}}" >"$h/.claude/profile-labels.json"' \
+        STATUSLINE_PROFILE=1
+    unset -f _ccswap_case
 }
 
 # ── GPT/Codex integration tests ─────────────────────────────────────────────
@@ -4235,6 +4318,7 @@ cache_timer_tests
 context_hold_tests
 ctx_export_tests
 ctx_pair_tests
+ccswap_badge_tests
 fi
 if [ "${STATUSLINE_TEST_SCOPE:-}" != base ]; then
 classic_golden_tests
