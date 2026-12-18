@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [v3.11.0] - 2026-12-18
+
+The account badge names the ccswap account a session is logged in as.
+
 ### Added
 - Automatic [ccswap](https://github.com/errhythm/ccswap) account badge: when ccswap's roster exists, line 2 names the slot the session's login matches (its alias, else a short email name such as `john.smi`). Local reads only, `CLAUDE_CONFIG_DIR` aware for `ccswap run` profiles, hidden for `CLAUDE_CODE_OAUTH_TOKEN` sessions and Codex models; a `profile-labels.json` label wins. Disable with `STATUSLINE_CCSWAP=0`.
 
@@ -390,7 +394,8 @@ Initial public release. Imported from a private mackup repo where the script liv
 - Terminal tab title set from the topic or directory.
 - Width-aware truncation of K8s context, branch, and topic to keep line 1 under the soft limit before Claude Code's `cli-truncate` drops line 2.
 
-[Unreleased]: https://github.com/vtmocanu/cc-statusline/compare/v3.10.0...HEAD
+[Unreleased]: https://github.com/vtmocanu/cc-statusline/compare/v3.11.0...HEAD
+[v3.11.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.10.0...v3.11.0
 [v3.10.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.9.0...v3.10.0
 [v3.9.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.8.0...v3.9.0
 [v3.8.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.7.0...v3.8.0
