@@ -321,7 +321,7 @@ full render anyway, pin it with `STATUSLINE_LAYOUT=wide`.
 
 Claude-only: Codex-detected sessions hide this badge, including when only the transcript identifies GPT, regardless of `STATUSLINE_GPT_LIMITS`. The badge identifies a Claude login, not the Codex account.
 
-Opt-in: create `~/.claude/profile-labels.json` with a `profiles` map and the badge shows which account a session is on (`· MM`), colored per profile. Entries are keyed by the account UUID from `~/.claude.json` (`.oauthAccount.accountUuid`, keychain logins), or, for sessions launched with `CLAUDE_CODE_OAUTH_TOKEN=... claude`, by the `cksum` hash of that token (the same key the per-account rate-limits cache uses; an unlabeled account shows `NNNNNN?` so you know what to add):
+Opt-in: create `~/.claude/profile-labels.json` with a `profiles` map and the badge shows which account a session is on (`· MM`), colored per profile. Entries are keyed by the account UUID from `~/.claude.json` (`.oauthAccount.accountUuid`, keychain logins; a session with `CLAUDE_CONFIG_DIR` set reads that directory's config instead), or, for sessions launched with `CLAUDE_CODE_OAUTH_TOKEN=... claude`, by the `cksum` hash of that token (the same key the per-account rate-limits cache uses; an unlabeled account shows `NNNNNN?` so you know what to add):
 
 ```json
 {

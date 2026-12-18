@@ -659,8 +659,16 @@ _ccswap_json() {
     printf '"five_hour":{"used_percentage":10,"resets_at":0},'
     printf '"seven_day":{"used_percentage":20,"resets_at":0}}}'
 }
-_ccswap_login() {  # path email org
-    printf '{"oauthAccount":{"accountUuid":"11111111-2222-3333-4444-555555555555","emailAddress":"%s","organizationUuid":"%s"}}\n' "$2" "$3" >"$1"
+_ccswap_login() {  # path email org [account-uuid]
+    printf '{"oauthAccount":{"accountUuid":"%s","emailAddress":"%s","organizationUuid":"%s"}}\n' \
+        "${4:-11111111-2222-3333-4444-555555555555}" "$2" "$3" >"$1"
+}
+_ccswap_roster() {  # path [extra account entries, each prefixed with a comma]
+    printf '{"activeAccountNumber":1,"sequence":[1,2,3,4,5,6,7,8],"accounts":{
+        "1":{"email":"alice.anderson@acme.com","organizationUuid":"org-a","alias":null},
+        "2":{"email":"bob@corp.io","organizationUuid":"org-b","alias":"work"},
+        "3":{"email":"carol@corp.io","organizationUuid":"","alias":"ops.team@corp.io"},
+        "4":{"email":"dave@else.com","organizationUuid":"org-d","alias":null}%s}}\n' "${2:-}" >"$1"
 }
 
 ccswap_badge_tests() {
@@ -669,62 +677,121 @@ ccswap_badge_tests() {
     printf '%s\n' "------------------------------------------------------------"
 
     local base="$SCRATCH/ccswap" out="$SCRATCH/ccswap.out" err="$SCRATCH/ccswap.err"
-    local h root l2 name want deny model cols
+    local h root l2 name want deny model cols rc
+    local -a fail_reasons
     rm -rf "$base"
-    # Each case runs as: setup (shell code run in a subshell with $h and $root
-    # set), then a render; `want` must appear on line 2 and `deny` must not.
+    # Each case: setup shell code (run with $h and $root set) then a render
+    # under the full render contract (exit 0, 2 lines, empty stderr, width);
+    # `want` must appear on line 2 and `deny` must not. CCSWAP_WRAP=token runs
+    # the statusline under a parent whose exec environment carries
+    # CLAUDE_CODE_OAUTH_TOKEN while the statusline's own does not, the way
+    # Claude Code consumes the variable.
     _ccswap_case() {  # name want deny model cols setup [env...]
         name="ccswap-$1"; want="$2"; deny="$3"; model="$4"; cols="$5"
         h="$base/$1/home"; root="$base/$1/roster"
         mkdir -p "$h/.claude" "$root"
-        printf '%s\n' '{"activeAccountNumber":1,"sequence":[1,2,3,4],"accounts":{
-            "1":{"email":"alice.anderson@acme.com","organizationUuid":"org-a","alias":null},
-            "2":{"email":"bob@corp.io","organizationUuid":"org-b","alias":"work"},
-            "3":{"email":"carol@corp.io","organizationUuid":"","alias":"ops.team@corp.io"},
-            "4":{"email":"dave@else.com","organizationUuid":"org-d","alias":null}}}' >"$root/sequence.json"
+        _ccswap_roster "$root/sequence.json"
         _ccswap_login "$h/.claude.json" alice.anderson@acme.com org-a
         (eval "$6") || { _rl_fail "$name" "setup failed"; return; }
         shift 6
-        (cd "$SCRATCH" && _ccswap_json "$model" \
-            | env -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_OAUTH_TOKEN HOME="$h" \
-              STATUSLINE_CCSWAP=1 CC_STATUSLINE_CCSWAP_DIR="$root" \
-              CC_STATUSLINE_RL_CACHE="$SCRATCH/ccswap.rl" COLUMNS="$cols" STATUSLINE_WIDTH=200 \
-              "$@" bash "$STATUSLINE") >"$out" 2>"$err"
+        rc=0
+        if [ "${CCSWAP_WRAP:-}" = token ]; then
+            (cd "$SCRATCH" && _ccswap_json "$model" \
+                | env CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-ccswap-ancestor bash -c '"$@"; exit $?' _ \
+                  env -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_OAUTH_TOKEN HOME="$h" \
+                  STATUSLINE_CCSWAP=1 CC_STATUSLINE_CCSWAP_DIR="$root" \
+                  CC_STATUSLINE_RL_CACHE="$SCRATCH/ccswap.rl" COLUMNS="$cols" STATUSLINE_WIDTH=200 \
+                  "$@" bash "$STATUSLINE") >"$out" 2>"$err" || rc=$?
+        else
+            (cd "$SCRATCH" && _ccswap_json "$model" \
+                | env -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_OAUTH_TOKEN HOME="$h" \
+                  STATUSLINE_CCSWAP=1 CC_STATUSLINE_CCSWAP_DIR="$root" \
+                  CC_STATUSLINE_RL_CACHE="$SCRATCH/ccswap.rl" COLUMNS="$cols" STATUSLINE_WIDTH=200 \
+                  "$@" bash "$STATUSLINE") >"$out" 2>"$err" || rc=$?
+        fi
+        fail_reasons=()
+        _render_contract "$out" "$err" "$rc" 200
         l2=$(_rl_l2 "$out")
-        if [ -s "$err" ]; then _rl_fail "$name" "non-empty stderr: $(head -1 "$err")"
-        elif [ -n "$want" ] && ! _has "$l2" "$want"; then _rl_fail "$name" "missing '$want': $l2"
-        elif [ -n "$deny" ] && _has "$l2" "$deny"; then _rl_fail "$name" "unexpected '$deny': $l2"
-        else _rl_pass "$name"; fi
+        if [ -n "$want" ] && ! _has "$l2" "$want"; then fail_reasons+=("missing '$want': $l2"); fi
+        if [ -n "$deny" ] && _has "$l2" "$deny"; then fail_reasons+=("unexpected '$deny': $l2"); fi
+        if [ ${#fail_reasons[@]} -eq 0 ]; then _rl_pass "$name"
+        else _rl_fail "$name" "$(printf '%s; ' "${fail_reasons[@]}")"; fi
     }
-    local c=claude-opus-4-6
-    _ccswap_case short-email 'alice.and' 'alice.anderson' "$c" 200 ':'
-    _ccswap_case alias work 'bob@' "$c" 200 '_ccswap_login "$h/.claude.json" bob@corp.io org-b'
+    local c=claude-opus-4-6 A=alice.and
+    _ccswap_case short-email "$A" 'alice.anderson' "$c" 200 ':'
+    _ccswap_case alias work 'bob' "$c" 200 '_ccswap_login "$h/.claude.json" bob@corp.io org-b'
     _ccswap_case alias-email-short 'ops.tea' 'ops.team' "$c" 200 '_ccswap_login "$h/.claude.json" carol@corp.io ""'
-    _ccswap_case alias-phone work '' "$c" 60 '_ccswap_login "$h/.claude.json" bob@corp.io org-b'
-    _ccswap_case org-mismatch '' 'alice.and' "$c" 200 '_ccswap_login "$h/.claude.json" alice.anderson@acme.com org-other'
-    _ccswap_case unknown-login '' 'dave' "$c" 200 '_ccswap_login "$h/.claude.json" dave@else.com org-a'
     _ccswap_case no-dot-email dave 'dave@' "$c" 200 '_ccswap_login "$h/.claude.json" dave@else.com org-d'
-    _ccswap_case no-login '' '@' "$c" 200 'printf "{}\n" >"$h/.claude.json"'
-    _ccswap_case no-roster '' 'alice.and' "$c" 200 'rm -f "$root/sequence.json"'
-    _ccswap_case bad-roster '' 'alice.and' "$c" 200 'printf "not json\n" >"$root/sequence.json"'
-    _ccswap_case gpt-model '' 'alice.and' gpt-5.6-sol 200 ':' STATUSLINE_GPT_LIMITS=1 \
+    _ccswap_case alias-phone work '' "$c" 60 '_ccswap_login "$h/.claude.json" bob@corp.io org-b'
+    # Multibyte names are cut by codepoint, never by byte.
+    _ccswap_case multibyte-email 'ñño.ñár' 'ñño.ñárez' "$c" 200 \
+        '_ccswap_roster "$root/sequence.json" ",\"5\":{\"email\":\"ñño.ñárez@x.com\",\"organizationUuid\":\"o\"}"
+         _ccswap_login "$h/.claude.json" ñño.ñárez@x.com o'
+    _ccswap_case multibyte-at-only 'ñññ' 'ñññ@' "$c" 200 \
+        '_ccswap_roster "$root/sequence.json" ",\"5\":{\"email\":\"ñññ@x\",\"organizationUuid\":\"o\"}"
+         _ccswap_login "$h/.claude.json" ñññ@x o'
+    _ccswap_case long-multibyte-alias 'ééééééééééééééééééééééé…' 'éééééééééééééééééééééééé' "$c" 200 \
+        '_ccswap_roster "$root/sequence.json" ",\"5\":{\"email\":\"e@x\",\"organizationUuid\":\"o\",\"alias\":\"éééééééééééééééééééééééééééééé\"}"
+         _ccswap_login "$h/.claude.json" e@x o'
+    # Fail closed.
+    _ccswap_case org-mismatch '' "$A" "$c" 200 '_ccswap_login "$h/.claude.json" alice.anderson@acme.com org-other'
+    _ccswap_case unknown-login '' 'eve' "$c" 200 '_ccswap_login "$h/.claude.json" eve@nowhere.com org-a'
+    _ccswap_case no-login '' "$A" "$c" 200 'printf "{}\n" >"$h/.claude.json"'
+    _ccswap_case no-roster '' "$A" "$c" 200 'rm -f "$root/sequence.json"'
+    _ccswap_case bad-roster '' "$A" "$c" 200 'printf "not json\n" >"$root/sequence.json"'
+    _ccswap_case concatenated-roster '' "$A" "$c" 200 \
+        '_ccswap_roster "$root/sequence.json"; _ccswap_roster "$root/seq2"; cat "$root/seq2" >>"$root/sequence.json"'
+    _ccswap_case concatenated-config '' "$A" "$c" 200 \
+        '_ccswap_login "$h/.claude.json" alice.anderson@acme.com org-a; printf "{}\n" >>"$h/.claude.json"'
+    _ccswap_case object-sequence '' "$A" "$c" 200 \
+        'gsed_free=$(sed "s/\"sequence\":\[1,2,3,4,5,6,7,8\]/\"sequence\":{\"a\":1}/" "$root/sequence.json"); printf "%s\n" "$gsed_free" >"$root/sequence.json"'
+    _ccswap_case numeric-email '' 'num5' "$c" 200 \
+        '_ccswap_roster "$root/sequence.json" ",\"5\":{\"email\":5,\"organizationUuid\":\"o\",\"alias\":\"num5\"}"
+         printf "%s\n" "{\"oauthAccount\":{\"emailAddress\":5,\"organizationUuid\":\"o\"}}" >"$h/.claude.json"'
+    # Unsafe labels never reach printf %b, and never break the render.
+    _ccswap_case backslash-n-alias '' 'ab' "$c" 200 \
+        '_ccswap_roster "$root/sequence.json" ",\"5\":{\"email\":\"e@x\",\"organizationUuid\":\"o\",\"alias\":\"ab\\\\ndef\"}"
+         _ccswap_login "$h/.claude.json" e@x o'
+    _ccswap_case backslash-c-alias '' 'ab' "$c" 200 \
+        '_ccswap_roster "$root/sequence.json" ",\"5\":{\"email\":\"e@x\",\"organizationUuid\":\"o\",\"alias\":\"ab\\\\cdef\"}"
+         _ccswap_login "$h/.claude.json" e@x o'
+    _ccswap_case nul-alias '' 'ab' "$c" 200 \
+        '_ccswap_roster "$root/sequence.json" ",\"5\":{\"email\":\"e@x\",\"organizationUuid\":\"o\",\"alias\":\"ab\\u0000cd\"}"
+         _ccswap_login "$h/.claude.json" e@x o'
+    _ccswap_case gpt-model '' "$A" gpt-5.6-sol 200 ':' STATUSLINE_GPT_LIMITS=1 \
         CC_STATUSLINE_GPT_CACHE="$SCRATCH/ccswap.gpt" CC_STATUSLINE_GPT_FETCH=/usr/bin/true
-    _ccswap_case disabled '' 'alice.and' "$c" 200 ':' STATUSLINE_CCSWAP=0
-    _ccswap_case token-session '' 'alice.and' "$c" 200 ':' CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-ccswap
+    _ccswap_case disabled '' "$A" "$c" 200 ':' STATUSLINE_CCSWAP=0
+    _ccswap_case token-session '' "$A" "$c" 200 ':' CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-ccswap
+    # An ancestor-only token hides the badge even when the rate-limit scan is
+    # skipped (explicit cache path, explicit key, or sharing off).
+    CCSWAP_WRAP=token _ccswap_case ancestor-token-cache '' "$A" "$c" 200 ':'
+    CCSWAP_WRAP=token _ccswap_case ancestor-token-key '' "$A" "$c" 200 ':' CC_STATUSLINE_RL_KEY=label
+    CCSWAP_WRAP=token _ccswap_case ancestor-token-empty-key '' "$A" "$c" 200 ':' CC_STATUSLINE_RL_KEY=
+    CCSWAP_WRAP=token _ccswap_case ancestor-token-share-off '' "$A" "$c" 200 ':' STATUSLINE_RL_SHARE=0
     # A `ccswap run` profile reads its own config home, not ~/.claude.json.
-    _ccswap_case config-dir work 'alice.and' "$c" 200 \
+    _ccswap_case config-dir work "$A" "$c" 200 \
         'mkdir -p "$h/prof" && _ccswap_login "$h/prof/.claude.json" bob@corp.io org-b' \
         CLAUDE_CONFIG_DIR="$base/config-dir/home/prof"
     # A non-empty legacy <config home>/.config.json wins over ~/.claude.json.
-    _ccswap_case legacy-config work 'alice.and' "$c" 200 \
+    _ccswap_case legacy-config work "$A" "$c" 200 \
         '_ccswap_login "$h/.claude/.config.json" bob@corp.io org-b'
     # A real profile label wins; the unknown-id hint yields to a ccswap match.
-    _ccswap_case profile-wins MINE 'alice.and' "$c" 200 \
+    _ccswap_case profile-wins MINE "$A" "$c" 200 \
         'printf "%s\n" "{\"profiles\":{\"11111111-2222-3333-4444-555555555555\":{\"label\":\"MINE\"}}}" >"$h/.claude/profile-labels.json"' \
         STATUSLINE_PROFILE=1
-    _ccswap_case hint-yields 'alice.and' '111111?' "$c" 200 \
+    _ccswap_case hint-yields "$A" '111111?' "$c" 200 \
         'printf "%s\n" "{\"profiles\":{}}" >"$h/.claude/profile-labels.json"' \
         STATUSLINE_PROFILE=1
+    # Profile precedence follows the session's own config: the default login's
+    # label must not win in a CLAUDE_CONFIG_DIR session on another account.
+    _ccswap_case profile-other-uuid work 'AAA' "$c" 200 \
+        'mkdir -p "$h/prof" && _ccswap_login "$h/prof/.claude.json" bob@corp.io org-b bbbbbbbb-0000-0000-0000-000000000000
+         printf "%s\n" "{\"profiles\":{\"11111111-2222-3333-4444-555555555555\":{\"label\":\"AAA\"}}}" >"$h/.claude/profile-labels.json"' \
+        STATUSLINE_PROFILE=1 CLAUDE_CONFIG_DIR="$base/profile-other-uuid/home/prof"
+    _ccswap_case profile-own-uuid BBB 'work' "$c" 200 \
+        'mkdir -p "$h/prof" && _ccswap_login "$h/prof/.claude.json" bob@corp.io org-b bbbbbbbb-0000-0000-0000-000000000000
+         printf "%s\n" "{\"profiles\":{\"bbbbbbbb-0000-0000-0000-000000000000\":{\"label\":\"BBB\"}}}" >"$h/.claude/profile-labels.json"' \
+        STATUSLINE_PROFILE=1 CLAUDE_CONFIG_DIR="$base/profile-own-uuid/home/prof"
     unset -f _ccswap_case
 }
 
