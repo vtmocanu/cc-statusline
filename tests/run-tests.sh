@@ -53,6 +53,8 @@ export XDG_CONFIG_HOME="$SCRATCH/xdg-empty"
 # would silently switch the account-keyed rate-limits cache path; drop it so
 # the rl-account-keyed test controls the token explicitly.
 unset CLAUDE_CODE_OAUTH_TOKEN
+# Badges read the config CLAUDE_CONFIG_DIR names: never the runner's own.
+unset CLAUDE_CONFIG_DIR
 
 # Isolate the service-status cache and fetcher from the host. The
 # statusline reads CC_STATUSLINE_SVC_CACHE / CC_STATUSLINE_SVC_FETCH env
@@ -677,7 +679,7 @@ ccswap_badge_tests() {
     printf '%s\n' "------------------------------------------------------------"
 
     local base="$SCRATCH/ccswap" out="$SCRATCH/ccswap.out" err="$SCRATCH/ccswap.err"
-    local h root l2 name want deny model cols rc
+    local h root l2 name want deny model cols rc budget
     local -a fail_reasons
     rm -rf "$base"
     # Each case: setup shell code (run with $h and $root set) then a render
@@ -697,7 +699,7 @@ ccswap_badge_tests() {
         rc=0
         if [ "${CCSWAP_WRAP:-}" = token ]; then
             (cd "$SCRATCH" && _ccswap_json "$model" \
-                | env CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-ccswap-ancestor bash -c '"$@"; exit $?' _ \
+                | env CLAUDE_CODE_OAUTH_TOKEN="$CCSWAP_ANCESTOR_TOK" bash -c '"$@"; exit $?' _ \
                   env -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_OAUTH_TOKEN HOME="$h" \
                   STATUSLINE_CCSWAP=1 CC_STATUSLINE_CCSWAP_DIR="$root" \
                   CC_STATUSLINE_RL_CACHE="$SCRATCH/ccswap.rl" COLUMNS="$cols" STATUSLINE_WIDTH=200 \
@@ -705,12 +707,14 @@ ccswap_badge_tests() {
         else
             (cd "$SCRATCH" && _ccswap_json "$model" \
                 | env -u CLAUDE_CONFIG_DIR -u CLAUDE_CODE_OAUTH_TOKEN HOME="$h" \
-                  STATUSLINE_CCSWAP=1 CC_STATUSLINE_CCSWAP_DIR="$root" \
+                  STATUSLINE_CCSWAP=1 CC_STATUSLINE_CCSWAP_DIR="$root" CC_STATUSLINE_TOKEN_SCAN=0 \
                   CC_STATUSLINE_RL_CACHE="$SCRATCH/ccswap.rl" COLUMNS="$cols" STATUSLINE_WIDTH=200 \
                   "$@" bash "$STATUSLINE") >"$out" 2>"$err" || rc=$?
         fi
+        # The viewport narrows the budget to COLUMNS-1.
+        budget=$((cols - 1 < 200 ? cols - 1 : 200))
         fail_reasons=()
-        _render_contract "$out" "$err" "$rc" 200
+        _render_contract "$out" "$err" "$rc" "$budget"
         l2=$(_rl_l2 "$out")
         if [ -n "$want" ] && ! _has "$l2" "$want"; then fail_reasons+=("missing '$want': $l2"); fi
         if [ -n "$deny" ] && _has "$l2" "$deny"; then fail_reasons+=("unexpected '$deny': $l2"); fi
@@ -718,6 +722,12 @@ ccswap_badge_tests() {
         else _rl_fail "$name" "$(printf '%s; ' "${fail_reasons[@]}")"; fi
     }
     local c=claude-opus-4-6 A=alice.and
+    local CCSWAP_ANCESTOR_TOK=sk-ant-oat01-ccswap-ancestor tokhash
+    tokhash=$(printf '%s' "$CCSWAP_ANCESTOR_TOK" | cksum | cut -d' ' -f1)
+    # Explicit-key runs: the key applies only without a cache path override, and
+    # its cache lives in a scratch runtime dir with the fetcher off.
+    local -a keyenv=(CC_STATUSLINE_RL_CACHE= XDG_RUNTIME_DIR="$SCRATCH/ccswap-rt" STATUSLINE_RL_FETCH=0)
+    mkdir -p "$SCRATCH/ccswap-rt"
     _ccswap_case short-email "$A" 'alice.anderson' "$c" 200 ':'
     _ccswap_case alias work 'bob' "$c" 200 '_ccswap_login "$h/.claude.json" bob@corp.io org-b'
     _ccswap_case alias-email-short 'ops.tea' 'ops.team' "$c" 200 '_ccswap_login "$h/.claude.json" carol@corp.io ""'
@@ -765,8 +775,20 @@ ccswap_badge_tests() {
     # An ancestor-only token hides the badge even when the rate-limit scan is
     # skipped (explicit cache path, explicit key, or sharing off).
     CCSWAP_WRAP=token _ccswap_case ancestor-token-cache '' "$A" "$c" 200 ':'
-    CCSWAP_WRAP=token _ccswap_case ancestor-token-key '' "$A" "$c" 200 ':' CC_STATUSLINE_RL_KEY=label
-    CCSWAP_WRAP=token _ccswap_case ancestor-token-empty-key '' "$A" "$c" 200 ':' CC_STATUSLINE_RL_KEY=
+    CCSWAP_WRAP=token _ccswap_case ancestor-token-key '' "$A" "$c" 200 ':' "${keyenv[@]}" CC_STATUSLINE_RL_KEY=label
+    CCSWAP_WRAP=token _ccswap_case ancestor-token-empty-key '' "$A" "$c" 200 ':' "${keyenv[@]}" CC_STATUSLINE_RL_KEY=
+    # A token session must not take the profile label mapped to the config's
+    # login, even with the rate-limit scan skipped; its token-hash label wins.
+    CCSWAP_WRAP=token _ccswap_case ancestor-token-profile-uuid '' 'MINE' "$c" 200 \
+        'printf "%s\n" "{\"profiles\":{\"11111111-2222-3333-4444-555555555555\":{\"label\":\"MINE\"}}}" >"$h/.claude/profile-labels.json"' \
+        STATUSLINE_PROFILE=1
+    CCSWAP_WRAP=token _ccswap_case ancestor-token-profile-hash TOKLBL 'MINE' "$c" 200 \
+        'printf "%s\n" "{\"profiles\":{\"11111111-2222-3333-4444-555555555555\":{\"label\":\"MINE\"},\"'"$tokhash"'\":{\"label\":\"TOKLBL\"}}}" >"$h/.claude/profile-labels.json"' \
+        STATUSLINE_PROFILE=1 STATUSLINE_RL_SHARE=0
+    # An explicit RL key still labels the badge.
+    CCSWAP_WRAP=token _ccswap_case ancestor-token-profile-key KEYLBL 'MINE' "$c" 200 \
+        'printf "%s\n" "{\"profiles\":{\"11111111-2222-3333-4444-555555555555\":{\"label\":\"MINE\"},\"label\":{\"label\":\"KEYLBL\"}}}" >"$h/.claude/profile-labels.json"' \
+        STATUSLINE_PROFILE=1 "${keyenv[@]}" CC_STATUSLINE_RL_KEY=label
     CCSWAP_WRAP=token _ccswap_case ancestor-token-share-off '' "$A" "$c" 200 ':' STATUSLINE_RL_SHARE=0
     # A `ccswap run` profile reads its own config home, not ~/.claude.json.
     _ccswap_case config-dir work "$A" "$c" 200 \

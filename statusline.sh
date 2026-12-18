@@ -609,7 +609,8 @@ _rl_write() {
 # skip every Anthropic cache/compare/fetch operation below when GPT limits are on.
 _rl_token() {
     local tok="${CLAUDE_CODE_OAUTH_TOKEN:-}" pid=$$ i
-    if [ -z "$tok" ]; then
+    # CC_STATUSLINE_TOKEN_SCAN=0 (test seam) keeps the runner's own ancestors out.
+    if [ -z "$tok" ] && [ "${CC_STATUSLINE_TOKEN_SCAN:-1}" != "0" ]; then
         for i in 1 2 3 4 5 6; do
             pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ') || break
             [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null || break
@@ -1257,9 +1258,9 @@ _claude_global_config() {
 #
 # Sessions launched with CLAUDE_CODE_OAUTH_TOKEN don't update ~/.claude.json,
 # so the UUID there would mislabel them. When the rate-limits account scan
-# detected a token (RL_KEY, the cksum hash above), the badge is looked up by
-# that hash instead: add a profiles entry keyed by the hash to label a token
-# account. Requires STATUSLINE_RL_SHARE enabled (the scan runs there).
+# detected a token (RL_KEY, the cksum hash above), or the badge's own scan
+# found one, the badge is looked up by that hash instead: add a profiles entry
+# keyed by the hash to label a token account.
 #
 # Hidden on Codex-detected effective models, including transcript corrections,
 # independently of STATUSLINE_GPT_LIMITS: this label identifies a Claude account.
@@ -1272,6 +1273,21 @@ PROFILE_FILE="${HOME}/.claude/profile-labels.json"
 # The config Claude Code reads (CLAUDE_CONFIG_DIR aware), so a profile session
 # is labelled by its own login, not the default one.
 CLAUDE_STATE="$(_claude_global_config)"
+CCSWAP_SEQ="$(_ccswap_root)/sequence.json"
+# The session's CLAUDE_CODE_OAUTH_TOKEN, resolved before either badge looks at
+# the config's login, which a token session does not use. The rate-limit scan
+# above finds it on an ancestor, but STATUSLINE_RL_SHARE=0 and the explicit RL
+# key/cache overrides skip that scan: scan here instead, only when a badge
+# could use the answer. SESSION_TOK_SCANNED records that the scan ran.
+SESSION_TOK="$RL_TOK"; SESSION_TOK_SCANNED="$RL_SCANNED"
+_session_tok_scan() {
+    [ "$SESSION_TOK_SCANNED" = "1" ] && return 0
+    SESSION_TOK="$(_rl_token)"; SESSION_TOK_SCANNED=1
+}
+if ! _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
+    && [ "${STATUSLINE_PROFILE:-1}" != "0" ] && [ -r "$PROFILE_FILE" ]; then
+    _session_tok_scan
+fi
 if ! _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
     && [ "${STATUSLINE_PROFILE:-1}" != "0" ] && [ -r "$PROFILE_FILE" ] && [ -r "$CLAUDE_STATE" ]; then
     # Note: use `!= false` not `// true` — jq's `//` treats false as absent,
@@ -1279,7 +1295,16 @@ if ! _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
     PROFILE_ENABLED=$(jq -r '.enabled != false' "$PROFILE_FILE" 2>/dev/null)
     if [ "$PROFILE_ENABLED" = "true" ]; then
         UUID=$(jq -r '.oauthAccount.accountUuid // empty' "$CLAUDE_STATE" 2>/dev/null)
-        BADGE_ID="${RL_KEY:-$UUID}"
+        # An explicit or scanned RL key wins; else a token session is keyed by
+        # its token's hash (the same key the rate-limit cache uses); else the
+        # config login's UUID.
+        if [ -n "$RL_KEY" ]; then
+            BADGE_ID="$RL_KEY"
+        elif [ -n "$SESSION_TOK" ]; then
+            BADGE_ID="$(printf '%s' "$SESSION_TOK" | cksum | cut -d' ' -f1 || echo 0)"
+        else
+            BADGE_ID="$UUID"
+        fi
         if [ -n "$BADGE_ID" ]; then
             PROFILE_LABEL=$(jq -r --arg u "$BADGE_ID" '.profiles[$u].label // ""' "$PROFILE_FILE" 2>/dev/null)
             PROFILE_COLOR=$(jq -r --arg u "$BADGE_ID" '.profiles[$u].color // "gray"' "$PROFILE_FILE" 2>/dev/null)
@@ -1316,17 +1341,10 @@ fi
 if { [ -z "$PROFILE_LABEL" ] || [ "${PROFILE_HINT:-0}" = "1" ]; } \
     && ! _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
     && [ "${STATUSLINE_CCSWAP:-1}" != "0" ]; then
-    CCSWAP_SEQ="$(_ccswap_root)/sequence.json"
-    CCSWAP_CFG="$CLAUDE_STATE"; CCSWAP_TOK=""
-    if [ -r "$CCSWAP_SEQ" ] && [ -r "$CCSWAP_CFG" ]; then
-        # A token session's login is not the config's. The rate-limit scan
-        # finds an ancestor's token, but it is skipped by STATUSLINE_RL_SHARE=0
-        # and the explicit RL key/cache overrides: scan here in that case, only
-        # once ccswap's roster is known to exist.
-        CCSWAP_TOK="$RL_TOK"
-        [ "$RL_SCANNED" = "1" ] || CCSWAP_TOK="$(_rl_token)"
-    fi
-    if [ -r "$CCSWAP_SEQ" ] && [ -r "$CCSWAP_CFG" ] && [ -z "$CCSWAP_TOK" ]; then
+    CCSWAP_CFG="$CLAUDE_STATE"
+    # Decide the token inside the same readability check that runs jq, so a
+    # roster appearing mid-render cannot skip the scan and still be read.
+    if [ -r "$CCSWAP_SEQ" ] && [ -r "$CCSWAP_CFG" ] && _session_tok_scan && [ -z "$SESSION_TOK" ]; then
         # One jq pass over both files, each required to hold exactly one JSON
         # object. The login email must be a non-empty string; organization
         # UUIDs compare as "" when absent on either side, as ccswap compares

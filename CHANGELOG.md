@@ -11,6 +11,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - The profile badge reads the config Claude Code actually uses (`CLAUDE_CONFIG_DIR`, or a legacy `.config.json`) instead of always `~/.claude.json`, so a session on another config home is no longer labelled with the default login's profile.
+- A `CLAUDE_CODE_OAUTH_TOKEN` session whose rate-limit scan is skipped (`STATUSLINE_RL_SHARE=0`, `CC_STATUSLINE_RL_CACHE`, or an empty `CC_STATUSLINE_RL_KEY`) is labelled by its token hash, as documented, instead of the config login's profile.
 
 ## [v3.10.0] - 2026-12-11
 
