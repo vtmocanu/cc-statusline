@@ -205,6 +205,18 @@ Two paths cost more, both bounded and both off the common path. A viewport that 
 
 `WIDE_GLYPH_MARGIN` (env `STATUSLINE_GLYPH_MARGIN`, default 3) keeps a small real-terminal cushion for Nerd Font glyphs that render double-width; see `KNOWN_ISSUES.md`.
 
+### Rate bars and pace marker
+
+`STATUSLINE_PACE` is `marker` (default, also `1`) | `arrow` | `0`. `pace_cells`
+must round exactly like `make_bar`'s fill (floor, minimum 1), or the marker can
+contradict the fill. Tiers without bars (minimal, phone) keep the arrows. Bars
+are measured at 5 cells; after tier, cache and timer selection they grow into
+the measured remainder up to `STATUSLINE_BAR_WIDTH`, by exact arithmetic (every
+bar glyph is one column). They must never displace another segment. A theme
+using one glyph for both fill and track must set `BAR_TRACK`; elsewhere it
+falls back to `L2_DIM`. The classic goldens run with `STATUSLINE_PACE=arrow
+STATUSLINE_BAR_WIDTH=5`, which must stay byte-identical.
+
 ### Theme rendering tokens
 
 `statusline.sh --list-themes` is the chooser's source of names. Theme precedence

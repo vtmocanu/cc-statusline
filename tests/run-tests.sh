@@ -41,7 +41,7 @@ export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=fal
 # COLUMNS (v2.1.153+). A runner that happens to export it would silently shrink
 # every fixture's budget (and flip the phone layout on), so drop it here; the
 # phone-layout tests below set it explicitly per run.
-unset COLUMNS LINES STATUSLINE_THEME
+unset COLUMNS LINES STATUSLINE_THEME STATUSLINE_PACE STATUSLINE_BAR_WIDTH
 export CC_STATUSLINE_APPEARANCE=dark CC_STATUSLINE_APPEARANCE_CACHE="$SCRATCH/appearance"
 # Baseline assertions protect the unchanged Classic palette. The theme suite
 # independently covers the new default and every selectable palette.
@@ -876,7 +876,7 @@ gpt_rate_limit_tests() {
     name="gpt-pace-ahead-and-on"
     printf '60|1700009000|18000|50|1700302400|604800|1699999990\n' >"$cache"
     (cd "$SCRATCH" && _gpt_json gpt-5.6-sol \
-        | STATUSLINE_GPT_LIMITS=1 CC_STATUSLINE_GPT_CACHE="$cache" \
+        | STATUSLINE_PACE=arrow STATUSLINE_GPT_LIMITS=1 CC_STATUSLINE_GPT_CACHE="$cache" \
           CC_STATUSLINE_RL_CACHE="$ccache" bash "$STATUSLINE") >"$out" 2>"$err"
     l2=$(_rl_l2 "$out")
     if [ -s "$err" ]; then _rl_fail "$name" "non-empty stderr: $(head -1 "$err")"
@@ -887,7 +887,7 @@ gpt_rate_limit_tests() {
     name="gpt-pace-safe"
     printf '20|1700009000|18000|20|1700302400|604800|1699999990\n' >"$cache"
     (cd "$SCRATCH" && _gpt_json gpt-5.6-sol \
-        | STATUSLINE_GPT_LIMITS=1 CC_STATUSLINE_GPT_CACHE="$cache" \
+        | STATUSLINE_PACE=arrow STATUSLINE_GPT_LIMITS=1 CC_STATUSLINE_GPT_CACHE="$cache" \
           CC_STATUSLINE_RL_CACHE="$ccache" bash "$STATUSLINE") >"$out" 2>"$err"
     l2=$(_rl_l2 "$out")
     if [ -s "$err" ]; then _rl_fail "$name" "non-empty stderr: $(head -1 "$err")"
@@ -897,7 +897,7 @@ gpt_rate_limit_tests() {
     name="gpt-pace-zero-suppressed"
     printf '0|1700009000|18000|0|1700302400|604800|1699999990\n' >"$cache"
     (cd "$SCRATCH" && _gpt_json gpt-5.6-sol \
-        | STATUSLINE_GPT_LIMITS=1 CC_STATUSLINE_GPT_CACHE="$cache" \
+        | STATUSLINE_PACE=arrow STATUSLINE_GPT_LIMITS=1 CC_STATUSLINE_GPT_CACHE="$cache" \
           CC_STATUSLINE_RL_CACHE="$ccache" bash "$STATUSLINE") >"$out" 2>"$err"
     l2=$(_rl_l2 "$out")
     if [ -s "$err" ]; then _rl_fail "$name" "non-empty stderr: $(head -1 "$err")"
@@ -909,7 +909,7 @@ gpt_rate_limit_tests() {
     name="gpt-pace-reported-duration"
     printf '85|1700004900|18900||||1699999990\n' >"$cache"
     (cd "$SCRATCH" && _gpt_json gpt-5.6-sol \
-        | STATUSLINE_GPT_LIMITS=1 CC_STATUSLINE_GPT_CACHE="$cache" \
+        | STATUSLINE_PACE=arrow STATUSLINE_GPT_LIMITS=1 CC_STATUSLINE_GPT_CACHE="$cache" \
           CC_STATUSLINE_RL_CACHE="$ccache" bash "$STATUSLINE") >"$out" 2>"$err"
     l2=$(_rl_l2 "$out")
     if [ -s "$err" ]; then _rl_fail "$name" "non-empty stderr: $(head -1 "$err")"
@@ -1560,6 +1560,131 @@ update_check_tests() {
 # Cover the viewport-driven layout switch: COLUMNS narrows SAFE_WIDTH, a width
 # under STATUSLINE_PHONE_COLS selects the phone render (folder + branch on line
 # 1, account + 5h/7d on line 2), and STATUSLINE_LAYOUT forces a tier either way.
+# Pace marker (STATUSLINE_PACE) and growing rate bars (STATUSLINE_BAR_WIDTH).
+# Clock: the 5h window is 10% elapsed, the 7d window 78.6% (day 6 of 7).
+pace_marker_tests() {
+    printf '\npace marker tests\n'
+    local out="$SCRATCH/pm.out" err="$SCRATCH/pm.err" l2 raw name want w small width
+    local five=1700016200 seven=1700129600
+    _pm() {  # five_reset seven_reset [env...]
+        local f="$1" s="$2"; shift 2
+        (cd "$SCRATCH" && _rl_json 50 "$f" 26 "$s" | env STATUSLINE_THEME=classic STATUSLINE_WIDTH=300 \
+            STATUSLINE_RL_SHARE=0 "$@" bash "$STATUSLINE") >"$out" 2>"$err"
+        l2=$(_rl_l2 "$out"); [ -s "$err" ] && l2="STDERR $(head -1 "$err")"
+    }
+    _pm_want() {  # name substring...
+        name="$1"; shift
+        for want in "$@"; do
+            _has "$l2" "$want" || { _rl_fail "$name" "missing '$want': $l2"; return; }
+        done
+        _rl_pass "$name"
+    }
+    _pm_lacks() {  # name substring...
+        name="$1"; shift
+        for want in STDERR "$@"; do
+            if _has "$l2" "$want"; then _rl_fail "$name" "unexpected '$want': $l2"; return; fi
+        done
+        _rl_pass "$name"
+    }
+    _pm "$five" "$seven"
+    _pm_want pace-marker-default "5h ▰┃▰▰▰▰▱▱▱▱▱ 50% 4h30m" "7d ▰▰▱▱▱▱▱┃▱▱▱ 26% 1d12h"
+    _pm_lacks pace-marker-replaces-arrow "↑" "→"
+    # Ahead of the clock is coral, behind is neutral text gray.
+    raw=$(tail -1 "$out"); name=pace-marker-colors
+    if _has "$raw" $'\e[38;2;225;150;150m┃' && _has "$raw" $'\e[38;2;170;170;170m┃'; then _rl_pass "$name"
+    else _rl_fail "$name" "marker colors wrong: $(printf '%s' "$raw" | cat -v | tail -c 900)"; fi
+    _pm "$five" "$seven" STATUSLINE_PACE=1
+    _pm_want pace-marker-legacy-1 "▰┃▰▰▰▰▱▱▱▱▱ 50%"
+    _pm "$five" "$seven" STATUSLINE_BAR_WIDTH=5
+    _pm_want pace-marker-five-cells "▰┃▰▱▱▱ 50%" "▰▱▱┃▱▱ 26%"
+    _pm "$five" "$seven" STATUSLINE_PACE=arrow STATUSLINE_BAR_WIDTH=5
+    _pm_want pace-arrow-mode "5h ▰▰▱▱▱ 50%↑ 4h30m" "7d ▰▱▱▱▱ 26% 1d12h"
+    _pm_lacks pace-arrow-mode-no-marker "┃"
+    _pm "$five" "$seven" STATUSLINE_PACE=0
+    _pm_lacks pace-off "┃" "↑" "→"
+    # Missing, already passed, and more than one window away: no position known.
+    _pm 0 1699999000; _pm_lacks pace-marker-no-reset "┃"
+    _pm 1700018001 1700604801; _pm_lacks pace-marker-implausible-reset "┃"
+    # The first seconds of a window still draw a marker, after the first cell.
+    _pm 1700017990 1700604790; _pm_want pace-marker-window-start "5h ▰┃▰" "7d ▰┃▰"
+    # Bar length: default for junk, clamped to 5..20, zero-padding is decimal.
+    local spec
+    for spec in junk:10 -3:10 0:5 3:5 08:8 12:12 99:20; do
+        _pm "$five" "$seven" STATUSLINE_PACE=0 STATUSLINE_BAR_WIDTH="${spec%%:*}"
+        w=$(printf '%s' "$l2" | perl -CS -Mutf8 -ne 'print length($1) if /5h ([\x{25b0}\x{25b1}]+)/')
+        name="bar-width-${spec%%:*}"
+        if [ "$w" = "${spec##*:}" ]; then _rl_pass "$name"; else _rl_fail "$name" "wanted ${spec##*:} cells, got $w: $l2"; fi
+    done
+    # A window whose reset has passed projects nothing, in arrow mode either.
+    (cd "$SCRATCH" && _rl_json 99 1699999000 99 1699999000 | env STATUSLINE_THEME=classic STATUSLINE_WIDTH=300 \
+        STATUSLINE_RL_SHARE=0 STATUSLINE_PACE=arrow bash "$STATUSLINE") >"$out" 2>"$err"
+    l2=$(_rl_l2 "$out"); _pm_lacks pace-arrow-after-reset "↑" "→"
+    # Zero-padded values pass the GPT cache validator; they are decimal.
+    _pm_gpt() {  # cache-line [env...]
+        printf '%s\n' "$1" >"$SCRATCH/pm.gpt"; shift
+        (cd "$SCRATCH" && _gpt_json gpt-5.6-sol | env STATUSLINE_THEME=classic STATUSLINE_WIDTH=300 STATUSLINE_GPT_LIMITS=1 \
+            CC_STATUSLINE_GPT_CACHE="$SCRATCH/pm.gpt" CC_STATUSLINE_RL_CACHE="$SCRATCH/pm.rl" "$@" bash "$STATUSLINE") >"$out" 2>"$err"
+        l2=$(_rl_l2 "$out"); [ -s "$err" ] && l2="STDERR $(head -1 "$err")"
+    }
+    _pm_gpt '50|01700009000|018000||||1699999990'
+    _pm_want pace-marker-zero-padded "5h ▰▰▰▰▰┃▱▱▱▱▱ 50% 2h30m"
+    # Exact growth boundary. R5 is the full line 2 at 5 cells, trailing space and
+    # right cap included, so with margin 0 a width of R5+k has k columns to give.
+    local r5 k cells got
+    _pm_cells() { printf '%s' "$l2" | perl -CS -Mutf8 -ne 'print length($1) if /7d ([\x{25b0}\x{25b1}]+)/'; }
+    _pm_gpt '|||26|1700129600|604800|1699999990' STATUSLINE_PACE=0 STATUSLINE_BAR_WIDTH=5
+    r5=$(sed -n 2p "$out" | vis_cols)
+    for k in 0 1 2 15 16; do
+        _pm_gpt '|||26|1700129600|604800|1699999990' STATUSLINE_PACE=0 STATUSLINE_BAR_WIDTH=20 \
+            STATUSLINE_GLYPH_MARGIN=0 STATUSLINE_WIDTH="$((r5 + k))"
+        cells=$((5 + k)); [ "$cells" -gt 20 ] && cells=20
+        got="$(_pm_cells)/$(sed -n 2p "$out" | vis_cols)"; name="bar-growth-gpt-one-window-plus-$k"
+        if [ "$got" = "$cells/$((r5 + cells - 5))" ]; then _rl_pass "$name"
+        else _rl_fail "$name" "wanted $cells/$((r5 + cells - 5)) cells/columns, got $got: $l2"; fi
+    done
+    # Two windows competing with the hit rate, the cache timer and the service
+    # icon: all stay, an odd leftover column stays unused, nothing overflows.
+    printf 'operational\n' >"$SCRATCH/pm.svc"
+    _pm_full() {
+        (cd "$SCRATCH" && _rl_json 50 "$five" 26 "$seven" | jq -c '.context_window.current_usage =
+            {input_tokens: 1000, cache_creation_input_tokens: 4000, cache_read_input_tokens: 95000}
+            | .prompt_cache = {caching_observed: true, warm: true, ttl: "5m", expires_at: 1700000200}' \
+            | env STATUSLINE_THEME=classic STATUSLINE_RL_SHARE=0 STATUSLINE_CACHE=1 STATUSLINE_GLYPH_MARGIN=0 \
+              STATUSLINE_PACE=0 CC_STATUSLINE_SVC_CACHE="$SCRATCH/pm.svc" "$@" bash "$STATUSLINE") >"$out" 2>"$err"
+        l2=$(_rl_l2 "$out"); [ -s "$err" ] && l2="STDERR $(head -1 "$err")"
+    }
+    _pm_full STATUSLINE_WIDTH=300 STATUSLINE_BAR_WIDTH=5
+    r5=$(sed -n 2p "$out" | vis_cols)
+    _pm_want bar-growth-full-line-fixture "95%" "4m·5m" "✓"
+    for k in 0 1 2 5 30; do
+        _pm_full STATUSLINE_WIDTH="$((r5 + k))" STATUSLINE_BAR_WIDTH=20
+        cells=$((5 + k / 2)); w=$((r5 + 2 * (k / 2)))
+        got="$(_pm_cells)/$(sed -n 2p "$out" | vis_cols)"; name="bar-growth-full-line-plus-$k"
+        if [ "$got" = "$cells/$w" ] && _has "$l2" "95%" && _has "$l2" "4m·5m" && _has "$l2" "✓"; then _rl_pass "$name"
+        else _rl_fail "$name" "wanted $cells/$w cells/columns, got $got: $l2"; fi
+    done
+    # Growing must never displace anything or overflow: at every width, line 2
+    # with its bars removed is the same as with 5-cell bars.
+    name=bar-growth-displaces-nothing; local bad="" grew=0 sizes=""
+    for ((width = 72; width <= 132; width += 3)); do
+        for small in 5 10; do
+            (cd "$SCRATCH" && _rl_json_rich | env STATUSLINE_THEME=classic STATUSLINE_WIDTH="$width" STATUSLINE_RL_SHARE=0 \
+                STATUSLINE_BAR_WIDTH="$small" bash "$STATUSLINE") >"$out.$small" 2>"$err"
+            w=$(sed -n 2p "$out.$small" | vis_cols)
+            [ -s "$err" ] && bad="$width: stderr"
+            [ "$w" -gt "$width" ] && bad="$width: $w columns"
+        done
+        l2=$(_rl_l2 "$out.10" | perl -CS -Mutf8 -pe 's/[\x{25b0}\x{25b1}\x{2503}]+//g; s/\s+$//')
+        want=$(_rl_l2 "$out.5" | perl -CS -Mutf8 -pe 's/[\x{25b0}\x{25b1}\x{2503}]+//g; s/\s+$//')
+        [ "$l2" = "$want" ] || bad="$width: '$l2' vs '$want'"
+        w=$(_rl_l2 "$out.10" | perl -CS -Mutf8 -ne 'print length($1) if /5h ([\x{25b0}\x{25b1}\x{2503}]+)/')
+        sizes+=" ${w:-0}"; [ "${w:-0}" = 11 ] && grew=1
+    done
+    if [ -n "$bad" ]; then _rl_fail "$name" "$bad"
+    elif [ "$grew" = 0 ]; then _rl_fail "$name" "bars never reached full length:$sizes"
+    else _rl_pass "$name"; fi
+}
+
 phone_layout_tests() {
     printf '\n'
     printf 'phone-layout tests\n'
@@ -3650,6 +3775,8 @@ ctx_pair_tests() {
 }
 
 # Classic's literal bytes come from main 108227a, with deterministic inputs.
+# The golden files predate the pace marker and growing bars, so this also proves
+# STATUSLINE_PACE=arrow STATUSLINE_BAR_WIDTH=5 restores the old bytes exactly.
 classic_golden_tests() {
     local d="$SCRATCH/classic-golden" layout out err rc
     mkdir -p "$d/home/.claude"
@@ -3660,6 +3787,7 @@ classic_golden_tests() {
         [ "$layout" != phone ] || viewport=(COLUMNS=40)
         (cd "$d" && env ${viewport[@]+"${viewport[@]}"} HOME="$d/home" XDG_CONFIG_HOME="$d/xdg" \
             CLAUDE_EFFORT=medium STATUSLINE_THEME=classic STATUSLINE_LAYOUT="$layout" STATUSLINE_WIDTH=130 \
+            STATUSLINE_PACE=arrow STATUSLINE_BAR_WIDTH=5 \
             STATUSLINE_PROFILE=0 STATUSLINE_TAB_TITLE=0 CC_STATUSLINE_NOW=1700000000 CC_STATUSLINE_RL_KEY="" \
             CC_STATUSLINE_SESSIONS_DIR="$d/none" CC_STATUSLINE_CTX_CACHE="$d/ctx" CC_STATUSLINE_RL_CACHE="$d/rl" \
             CC_STATUSLINE_SVC_CACHE="$d/svc" CC_STATUSLINE_GH_CACHE="$d/gh" CC_STATUSLINE_UPDATE_CACHE="$d/upd" \
@@ -3992,11 +4120,30 @@ theme_tests() {
         if [ "$good" != "$caution" ] && [ "$good" != "$bad" ] && [ "$caution" != "$bad" ]; then _rl_pass "$name"
         else _rl_fail "$name" "good/caution/bad foregrounds are not distinct"; fi
         # Future-reset fixture keeps the ahead-of-pace and on-pace alerts.
-        (cd "$SCRATCH" && STATUSLINE_THEME="$theme" STATUSLINE_WIDTH=600 STATUSLINE_RL_SHARE=0 \
+        (cd "$SCRATCH" && STATUSLINE_THEME="$theme" STATUSLINE_WIDTH=600 STATUSLINE_RL_SHARE=0 STATUSLINE_PACE=arrow \
             bash "$STATUSLINE" <"$FIXTURES/07-pace.json" >"$out" 2>"$err")
         actual=$(_rl_l2 "$out"); name="theme-$theme-pace-arrows"
         if _has "$actual" "↑" && _has "$actual" "→"; then _rl_pass "$name"
         else _rl_fail "$name" "pace arrows lost: $actual"; fi
+        # The 7d bar at 50%: the marker is drawn, and where fill and track share
+        # a glyph their colors must differ clearly (WCAG ratio, 2.5 floor).
+        (cd "$SCRATCH" && STATUSLINE_THEME="$theme" STATUSLINE_WIDTH=600 STATUSLINE_RL_SHARE=0 \
+            bash "$STATUSLINE" <"$FIXTURES/07-pace.json" >"$out" 2>"$err")
+        name="theme-$theme-pace-marker"
+        actual=$(tail -1 "$out" | perl -CS -Mutf8 -ne '
+            sub lum { my @c = map { $_ /= 255; $_ <= .03928 ? $_/12.92 : (($_+.055)/1.055)**2.4 } @_;
+                      .2126*$c[0] + .7152*$c[1] + .0722*$c[2] }
+            s/^.*?7d//;
+            my @cells;
+            while (/\e\[38;2;(\d+);(\d+);(\d+)m([^\e\s\[\]\d])/g) { push @cells, [$4, lum($1,$2,$3)] }
+            my $marks = grep { $_->[0] eq "\x{2503}" } @cells;
+            my @bar = grep { $_->[0] ne "\x{2503}" } @cells;
+            my ($f, $e) = @bar[0, 9];
+            my ($hi, $lo) = sort { $b <=> $a } $f->[1], $e->[1];
+            print $marks == 1 && ($f->[0] ne $e->[0] || ($hi+.05)/($lo+.05) >= 2.5) ? "ok" : "marks=$marks fill=@$f track=@$e";
+        ' 2>&1)
+        if [ "$actual" = ok ]; then _rl_pass "$name"
+        else _rl_fail "$name" "marker missing or fill/track too similar: $actual"; fi
     done
 
     # Auto uses exactly the named palette in both resolved appearances.
@@ -4397,6 +4544,7 @@ done
 
 rate_limit_cache_tests
 gpt_rate_limit_tests
+pace_marker_tests
 phone_layout_tests
 phone_truncation_tests
 phone_gap_tests

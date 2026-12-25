@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Pace marker: a `┃` in the 5h and 7d bars shows how much of the window has passed, colored by the same projection as the arrows (coral = will overshoot, gold = on pace, plain = safe).
+- `STATUSLINE_BAR_WIDTH` (default `10`, 5 to 20): the most cells a rate-limit bar may use. Bars grow from 5 cells only into room line 2 has left.
+
+### Changed
+- The marker replaces the `↑`/`→` pace arrows wherever bars are drawn, including for an explicit `STATUSLINE_PACE=1`. Phone and minimal layouts have no bars and keep the arrows. `STATUSLINE_PACE=arrow STATUSLINE_BAR_WIDTH=5` restores the previous look; `STATUSLINE_PACE=0` still hides pace entirely.
+
+### Fixed
+- The unused part of the context and rate-limit bars is fainter in `tokyo-day`, `tokyo-night` and `nord`. Those themes draw both parts with the same glyph, and in `tokyo-day` the two were almost equally bright, hiding where usage ends.
+- Pace arrows no longer appear for a window whose reset has already passed.
+- Zero-padded reset times or durations in the GPT rate cache are read as decimal instead of failing as octal.
+
 ## [v3.11.0] - 2026-12-18
 
 The account badge names the ccswap account a session is logged in as.
