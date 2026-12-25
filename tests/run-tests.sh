@@ -4131,7 +4131,7 @@ theme_tests() {
             bash "$STATUSLINE" <"$FIXTURES/07-pace.json" >"$out" 2>"$err")
         name="theme-$theme-pace-marker"
         actual=$(tail -1 "$out" | perl -CS -Mutf8 -ne '
-            sub lum { my @c = map { $_ /= 255; $_ <= .03928 ? $_/12.92 : (($_+.055)/1.055)**2.4 } @_;
+            sub lum { my @c = map { my $v = $_ / 255; $v <= .03928 ? $v/12.92 : (($v+.055)/1.055)**2.4 } @_;
                       .2126*$c[0] + .7152*$c[1] + .0722*$c[2] }
             s/^.*?7d//;
             my @cells;
