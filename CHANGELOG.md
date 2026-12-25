@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [v3.12.0] - 2026-12-25
+
+Rate-limit bars show where usage should be by now.
+
 ### Added
 - Pace marker: a `┃` in the 5h and 7d bars shows how much of the window has passed, colored by the same projection as the arrows (coral = will overshoot, gold = on pace, plain = safe).
 - `STATUSLINE_BAR_WIDTH` (default `10`, 5 to 20): the most cells a rate-limit bar may use. Bars grow from 5 cells only into room line 2 has left.
@@ -406,7 +410,8 @@ Initial public release. Imported from a private mackup repo where the script liv
 - Terminal tab title set from the topic or directory.
 - Width-aware truncation of K8s context, branch, and topic to keep line 1 under the soft limit before Claude Code's `cli-truncate` drops line 2.
 
-[Unreleased]: https://github.com/vtmocanu/cc-statusline/compare/v3.11.0...HEAD
+[Unreleased]: https://github.com/vtmocanu/cc-statusline/compare/v3.12.0...HEAD
+[v3.12.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.11.0...v3.12.0
 [v3.11.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.10.0...v3.11.0
 [v3.10.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.9.0...v3.10.0
 [v3.9.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.8.0...v3.9.0
