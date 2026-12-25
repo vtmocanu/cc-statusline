@@ -1544,6 +1544,10 @@ CLR_BAD="\033[38;2;225;100;100m"
 UPD_CLR="$CLR_GOLD"
 MODE_CLR="\033[1;38;2;150;100;0m"
 BAR_FILL="▰"; BAR_EMPTY="▱"; BAR_PRE=""; BAR_POST=""
+# Unused bar cells; empty means L2_DIM. A theme drawing fill and track with the
+# SAME glyph must set a fainter track: L2_DIM is tuned to be readable text, so
+# it is about as bright as the fill and hides where the usage ends.
+BAR_TRACK=""
 CAP1_L="${PROJ_FG}${NF_CORNER_TL}"; CAP1_R="${PROJ_FG}${NF_CORNER_TR}"
 CAP2_L="\033[38;2;0;0;0m${NF_CORNER_BL}"; CAP2_R="\033[38;2;0;0;0m${NF_CORNER_BR}"
 
@@ -1596,7 +1600,7 @@ case "$THEME" in
         _theme_palette 000000 d8dee9 4c566a 000000 d8dee9 606a80 a3be8c ebcb8b bf616a 88c0d0
         BG1="\033[49m"; BG2="\033[49m"
         CAP1_L=""; CAP1_R=""; CAP2_L=""; CAP2_R=""
-        SEP_CH=" "; SEP2_CH=" "; BAR_FILL="─"; BAR_EMPTY="─"
+        SEP_CH=" "; SEP2_CH=" "; BAR_FILL="─"; BAR_EMPTY="─"; _theme_fg BAR_TRACK 4c566a
         ;;
     phosphor)  # CRT green with amber/red alerts preserved.
         _theme_palette 001a08 33cc66 145c2c 001a08 33cc66 2a743c 5dff8a d7c37d e19696 33cc66
@@ -1616,7 +1620,7 @@ case "$THEME" in
         _theme_roles 7aa2f7 bb9af7 3b4261 292e42 292e42 292e42 292e42
         _theme_fg SEG_INK 1a1b26; SEG_DIR_FG="$TXT_FG"; SEG_BRANCH_FG="$CLR_SAGE"
         SEG_RIGHT_FG="$CLR_ICE"; _theme_fg SEG_RIGHT_DIM 7883a3; THEME_STYLE=arrow
-        SEP2_CH=$'\xee\x82\xb1'; BAR_FILL="━"; BAR_EMPTY="━"
+        SEP2_CH=$'\xee\x82\xb1'; BAR_FILL="━"; BAR_EMPTY="━"; _theme_fg BAR_TRACK 3b4261
         CAP2_L=""; CAP2_R="\033[38;2;26;27;38m${SEG_JOIN}"
         ;;
     tokyo-day)  # Official folke/tokyonight.nvim Day colors, cdc07ac.
@@ -1624,7 +1628,7 @@ case "$THEME" in
         _theme_roles 3760bf 7847bd c4c8da d0d5e3 d0d5e3 d0d5e3 d0d5e3
         _theme_fg SEG_INK e1e2e7; _theme_fg SEG_DIR_FG 2e5857; SEG_BRANCH_FG="$CLR_SAGE"
         SEG_RIGHT_FG="$TXT_FG"; _theme_fg SEG_RIGHT_DIM 68709a; THEME_STYLE=arrow
-        SEP2_CH=$'\xee\x82\xb1'; BAR_FILL="━"; BAR_EMPTY="━"
+        SEP2_CH=$'\xee\x82\xb1'; BAR_FILL="━"; BAR_EMPTY="━"; _theme_fg BAR_TRACK c4c8da
         CAP2_L=""; CAP2_R="\033[38;2;225;226;231m${SEG_JOIN}"
         ;;
     gruvbox)  # Earth tones and hard arrows.
@@ -1653,6 +1657,7 @@ case "$THEME" in
         CAP2_L="${CAP2_FG}${SEG_PILL_L}"; CAP2_R="${CAP2_FG}${SEG_PILL_R}"
         ;;
 esac
+BAR_TRACK="${BAR_TRACK:-$L2_DIM}"
 B="${RST}${BG1}"; B2="${RST}${BG2}"
 SEP="\033[38;2;${SEP_R};${SEP_G};${SEP_B}m${SEP_CH}"
 SEP2="${L2_DIM}${SEP2_CH}${B2}"; DOT2="${L2_DIM}${DOT2_CH}${B2}"
@@ -1732,17 +1737,23 @@ else                      TIME_CLR="$CLR_SAGE"   # sage: <1h
 fi
 
 # ── Bar builder ─────────────────────────────────────────────────────────────
+# Optional 5th/6th arguments: insert a pace marker (one extra column) after that
+# many cells, in that color. It goes between cells so it never hides fill.
 make_bar() {
     local pct=${1:-0} width=${2:-5} fill_clr="$3" empty_clr="$4" bar="$BAR_PRE"
+    local mark="${5:-}" mark_clr="${6:-}" i
     pct=${pct%%.*}  # safety: strip decimal
     case "$pct" in ''|*[!0-9]*) pct=0 ;; esac  # non-numeric -> 0 (set -u arith)
     local filled=$((pct * width / 100))
     [ "$pct" -gt 0 ] 2>/dev/null && [ "$filled" -eq 0 ] && filled=1
     [ "$filled" -gt "$width" ] && filled=$width
     [ "$filled" -lt 0 ] && filled=0
-    local empty=$((width - filled))
-    for ((i=0; i<filled; i++)); do bar+="${fill_clr}${BAR_FILL}"; done
-    for ((i=0; i<empty; i++));  do bar+="${empty_clr}${BAR_EMPTY}"; done
+    for ((i=0; i<width; i++)); do
+        [ "$i" = "$mark" ] && bar+="${mark_clr}${PACE_MARK}"
+        if [ "$i" -lt "$filled" ]; then bar+="${fill_clr}${BAR_FILL}"
+        else bar+="${empty_clr}${BAR_EMPTY}"; fi
+    done
+    [ "$width" = "$mark" ] && bar+="${mark_clr}${PACE_MARK}"
     printf "%b" "${bar}${BAR_POST}"
 }
 
@@ -1808,6 +1819,9 @@ pace_arrow() {
     local floor=$(( duration / 50 ))
     [ "$floor" -lt 900 ] && floor=900
     [ "$elapsed" -le "$floor" ] 2>/dev/null && return
+    # Reset already passed: the snapshot is from the previous window (same bound
+    # as pace_cells, so the arrow and the marker appear and vanish together).
+    [ "$elapsed" -ge "$duration" ] 2>/dev/null && return
     local projected=$(( used * duration / elapsed ))
     if   [ "$projected" -gt 115 ]; then printf '%b↑' "$CLR_CORAL"
     elif [ "$projected" -gt 85  ]; then printf '%b→' "$CLR_GOLD"
@@ -1926,7 +1940,7 @@ CTX_CLR=$(pct_color "$PCT")
 # A held GPT value (see the context-hold block) is drawn in the dim separator
 # gray, bar and percentage alike, in both layouts: same width, visibly stale.
 [ "$CTX_STALE" = "1" ] && CTX_CLR="$L2_DIM"
-CTX_BAR=$(make_bar "$PCT" 7 "$CTX_CLR" "$L2_DIM")
+CTX_BAR=$(make_bar "$PCT" 7 "$CTX_CLR" "$BAR_TRACK")
 # Effort level color
 case $EFFORT in
     max|xhigh|high) EFFORT_CLR="$CLR_SAGE" ;;            # sage: thinking hard
@@ -1979,50 +1993,105 @@ L2C="${RST}${CAP2_L}${BG2} ${L2_TXT}${NF_MODEL} ${MODEL} ${DOT2} ${EFFORT_CLR}${
 L2C+=" ${SEP2} ${L2_TXT}${NF_CLOCK} ${TIME_CLR}${TIME}${B2}${COST_SEG} ${SEP2} ${CTX_BAR} ${CTX_CLR}${PCT}%${B2}"
 [ -n "$CTX_PAIR" ] && L2C+=" ${DOT2} ${L2_TXT}${CTX_PAIR}"
 
+# ── Rate-limit pace marker (where usage "should" be by now) ────────────────
+# Prints how many bar cells of the window have elapsed; empty when the reset is
+# missing, already passed, or further away than one window. Rounds exactly like
+# make_bar's fill (floor, at least 1), so the marker can never sit past the fill
+# while usage is ahead of the clock, or before it while usage is behind.
+pace_cells() {
+    local resets_at="$1" duration="$2" now="$3" width="$4"
+    case "$resets_at" in ''|*[!0-9]*) return ;; esac
+    case "$duration" in ''|*[!0-9]*) return ;; esac
+    [ "$duration" -gt 0 ] 2>/dev/null || return
+    local elapsed=$(( now - (resets_at - duration) ))
+    { [ "$elapsed" -ge 0 ] && [ "$elapsed" -lt "$duration" ]; } 2>/dev/null || return
+    local cells=$(( elapsed * width / duration ))
+    [ "$cells" -lt 1 ] && cells=1
+    printf '%s' "$cells"
+}
+# One 5h/7d bar at a given cell count. The marker takes the pace arrow's color
+# (the bar is too coarse for position alone to carry the alert), else neutral.
+rate_bar() {  # used% color resets_at duration arrow cells
+    local mark="" clr="$L2_TXT"
+    if [ "$PACE_MODE" = "marker" ]; then
+        mark=$(pace_cells "$3" "$4" "$NOW" "$6")
+        case "$5" in *↑) clr="$CLR_CORAL" ;; *→) clr="$CLR_GOLD" ;; esac
+    fi
+    make_bar "$1" "$6" "$2" "$BAR_TRACK" "$mark" "$clr"
+}
+
 # ── Rate-limit detail candidates (full / compact / minimal) ────────────────
 # Build all three tiers up front so the widest one that actually FITS can be
 # picked from a real measurement below. The old code chose the tier from a
 # fixed reserve that could not see 3-digit percentages, long reset countdowns,
 # or the trailing service icon, which let line 2 overflow and get dropped.
-PACE_ON=1; [ "${STATUSLINE_PACE:-1}" = "0" ] && PACE_ON=0
+# STATUSLINE_PACE: marker (default, also 1) | arrow | 0. The marker lives in the
+# bars; tiers and layouts without bars keep the arrow, so the alert survives.
+case "${STATUSLINE_PACE:-marker}" in
+    0) PACE_MODE=off ;; arrow) PACE_MODE=arrow ;; *) PACE_MODE=marker ;;
+esac
+PACE_MARK="┃"
+# Rate bars are measured at BAR_MIN cells and then grow into whatever room the
+# finished line 2 leaves, up to STATUSLINE_BAR_WIDTH, so they displace nothing.
+BAR_MIN=5
+BAR_MAX=$(_gate_int "${STATUSLINE_BAR_WIDTH:-10}" 10)
+[ "$BAR_MAX" -lt "$BAR_MIN" ] && BAR_MAX=$BAR_MIN
+[ "$BAR_MAX" -gt 20 ] && BAR_MAX=20
 # Claude uses its known durations; GPT uses the exact duration carried in the
 # Codex snapshot after the window is classified as 5h or weekly.
 RATE_FULL=""; RATE_COMPACT=""; RATE_MINIMAL=""
-FIVE_CLR=""; FIVE_ARROW=""; FIVE_BAR=""; FIVE_TIME=""
-SEVEN_CLR=""; SEVEN_ARROW=""; SEVEN_BAR=""; SEVEN_TIME=""
+FIVE_CLR=""; FIVE_ARROW=""; FIVE_TIME=""
+SEVEN_CLR=""; SEVEN_ARROW=""; SEVEN_TIME=""
+# Everything below does arithmetic on these, where a zero-padded value would be
+# read as octal ("018000" is an error, "010" is 8): make them decimal once.
+for _v in FIVE_RESET_TS FIVE_DURATION SEVEN_RESET_TS SEVEN_DURATION; do
+    case "${!_v:-}" in ''|*[!0-9]*) : ;; *) printf -v "$_v" '%s' "$((10#${!_v}))" ;; esac
+done
 RATE_READY=0
 if [ "$GPT_ACTIVE" = "1" ]; then
     { [ -n "${FIVE_PCT:-}" ] || [ -n "${SEVEN_PCT:-}" ]; } && RATE_READY=1
 else
     [ -n "${SEVEN_PCT:-}" ] && RATE_READY=1
 fi
+# The two tiers that carry bars, at a given cell count.
+_build_bar_tiers() {
+    local cells="$1" bar arrow
+    RATE_FULL=""; RATE_COMPACT=""
+    if [ -n "${FIVE_PCT:-}" ]; then
+        bar=$(rate_bar "$FIVE_PCT" "$FIVE_CLR" "$FIVE_RESET_TS" "$FIVE_DURATION" "$FIVE_ARROW" "$cells")
+        arrow="$FIVE_ARROW"; [ "$PACE_MODE" = "marker" ] && arrow=""
+        RATE_COMPACT=" ${SEP2} ${L2_TXT}5h ${bar} ${FIVE_CLR}${FIVE_PCT}%${arrow}${B2}"
+        RATE_FULL="$RATE_COMPACT"
+        [ -n "$FIVE_TIME" ] && RATE_FULL+=" ${L2_TXT}${FIVE_TIME}${B2}"
+    fi
+    if [ -n "${SEVEN_PCT:-}" ]; then
+        bar=$(rate_bar "$SEVEN_PCT" "$SEVEN_CLR" "$SEVEN_RESET_TS" "$SEVEN_DURATION" "$SEVEN_ARROW" "$cells")
+        arrow="$SEVEN_ARROW"; [ "$PACE_MODE" = "marker" ] && arrow=""
+        RATE_COMPACT+=" ${SEP2} ${L2_TXT}7d ${bar} ${SEVEN_CLR}${SEVEN_PCT}%${arrow}${B2}"
+        RATE_FULL+=" ${SEP2} ${L2_TXT}7d ${bar} ${SEVEN_CLR}${SEVEN_PCT}%${arrow}${B2}"
+        [ -n "$SEVEN_TIME" ] && RATE_FULL+=" ${L2_TXT}${SEVEN_TIME}${B2}"
+    fi
+}
 if [ "$RATE_READY" = "1" ]; then
     # Codex windows and Claude's 5h window are optional. Present windows use
     # the same measured candidates, including weekly-only snapshots.
     if [ -n "${FIVE_PCT:-}" ]; then
         FIVE_CLR=$(pct_color "$FIVE_PCT")
-        [ "$PACE_ON" = "1" ] && FIVE_ARROW=$(pace_arrow "$FIVE_PCT" "$FIVE_RESET_TS" "$FIVE_DURATION" "$NOW")
-        FIVE_BAR=$(make_bar "$FIVE_PCT" 5 "$FIVE_CLR" "$L2_DIM")
+        [ "$PACE_MODE" != "off" ] && FIVE_ARROW=$(pace_arrow "$FIVE_PCT" "$FIVE_RESET_TS" "$FIVE_DURATION" "$NOW")
         FIVE_TIME=$(format_reset "$FIVE_RESET_TS")
-        RATE_FULL=" ${SEP2} ${L2_TXT}5h ${FIVE_BAR} ${FIVE_CLR}${FIVE_PCT}%${FIVE_ARROW}${B2}"
-        [ -n "$FIVE_TIME" ] && RATE_FULL+=" ${L2_TXT}${FIVE_TIME}${B2}"
-        RATE_COMPACT=" ${SEP2} ${L2_TXT}5h ${FIVE_BAR} ${FIVE_CLR}${FIVE_PCT}%${FIVE_ARROW}${B2}"
         RATE_MINIMAL=" ${SEP2} ${L2_TXT}5h ${FIVE_CLR}${FIVE_PCT}%${FIVE_ARROW}${B2}"
     fi
     if [ -n "${SEVEN_PCT:-}" ]; then
         SEVEN_CLR=$(pct_color "$SEVEN_PCT")
-        [ "$PACE_ON" = "1" ] && SEVEN_ARROW=$(pace_arrow "$SEVEN_PCT" "$SEVEN_RESET_TS" "$SEVEN_DURATION" "$NOW")
-        SEVEN_BAR=$(make_bar "$SEVEN_PCT" 5 "$SEVEN_CLR" "$L2_DIM")
+        [ "$PACE_MODE" != "off" ] && SEVEN_ARROW=$(pace_arrow "$SEVEN_PCT" "$SEVEN_RESET_TS" "$SEVEN_DURATION" "$NOW")
         SEVEN_TIME=$(format_reset "$SEVEN_RESET_TS")
-        RATE_FULL+=" ${SEP2} ${L2_TXT}7d ${SEVEN_BAR} ${SEVEN_CLR}${SEVEN_PCT}%${SEVEN_ARROW}${B2}"
-        [ -n "$SEVEN_TIME" ] && RATE_FULL+=" ${L2_TXT}${SEVEN_TIME}${B2}"
-        RATE_COMPACT+=" ${SEP2} ${L2_TXT}7d ${SEVEN_BAR} ${SEVEN_CLR}${SEVEN_PCT}%${SEVEN_ARROW}${B2}"
         if [ -n "${FIVE_PCT:-}" ]; then
             RATE_MINIMAL+=" ${L2_TXT}7d ${SEVEN_CLR}${SEVEN_PCT}%${SEVEN_ARROW}${B2}"
         else
             RATE_MINIMAL=" ${SEP2} ${L2_TXT}7d ${SEVEN_CLR}${SEVEN_PCT}%${SEVEN_ARROW}${B2}"
         fi
     fi
+    [ "$LAYOUT" = "phone" ] || _build_bar_tiers "$BAR_MIN"
 fi
 
 # ── Cache hit-rate candidate (lowest-priority line-2 element) ──────────────
@@ -2635,20 +2704,36 @@ done
 # service icon's actual width is reserved (SVC_W is 0 when no status is shown),
 # so the full tier with reset countdowns is kept whenever it genuinely fits.
 AVAIL=$((TARGET - BASE_W - SVC_W))
-RATE_STR=""; RATE_W=0
-if   [ "$RFULL_W"    -gt 0 ] && [ "$RFULL_W"    -le "$AVAIL" ] 2>/dev/null; then RATE_STR="$RATE_FULL";    RATE_W=$RFULL_W
-elif [ "$RCOMPACT_W" -gt 0 ] && [ "$RCOMPACT_W" -le "$AVAIL" ] 2>/dev/null; then RATE_STR="$RATE_COMPACT"; RATE_W=$RCOMPACT_W
+RATE_STR=""; RATE_W=0; RATE_TIER=""
+if   [ "$RFULL_W"    -gt 0 ] && [ "$RFULL_W"    -le "$AVAIL" ] 2>/dev/null; then RATE_STR="$RATE_FULL";    RATE_W=$RFULL_W; RATE_TIER=full
+elif [ "$RCOMPACT_W" -gt 0 ] && [ "$RCOMPACT_W" -le "$AVAIL" ] 2>/dev/null; then RATE_STR="$RATE_COMPACT"; RATE_W=$RCOMPACT_W; RATE_TIER=compact
 elif [ "$RMINIMAL_W" -gt 0 ] && [ "$RMINIMAL_W" -le "$AVAIL" ] 2>/dev/null; then RATE_STR="$RATE_MINIMAL"; RATE_W=$RMINIMAL_W
 fi
 # The cooldown timer outranks the hit rate: it is most urgent in its last
 # minute, exactly when "<1m·5m" is widest, so the hit rate is shed first.
 L2_LEFT=$((TARGET - BASE_W - RATE_W - SVC_W))
 if [ "$((CACHE_W + TIMER_W))" -le "$L2_LEFT" ] 2>/dev/null; then
-    L2C+="${CACHE_SEG}${TIMER_SEG}"
+    L2C+="${CACHE_SEG}${TIMER_SEG}"; L2_LEFT=$((L2_LEFT - CACHE_W - TIMER_W))
 elif [ "$TIMER_W" -gt 0 ] && [ "$TIMER_W" -le "$L2_LEFT" ] 2>/dev/null; then
-    L2C+="$TIMER_SEG"
+    L2C+="$TIMER_SEG"; L2_LEFT=$((L2_LEFT - TIMER_W))
 elif [ "$CACHE_W" -gt 0 ] && [ "$CACHE_W" -le "$L2_LEFT" ] 2>/dev/null; then
-    L2C+="$CACHE_SEG"
+    L2C+="$CACHE_SEG"; L2_LEFT=$((L2_LEFT - CACHE_W))
+fi
+# Grow the rate bars into the measured remainder. Every bar glyph is one column
+# and all windows get the same length, so the new width is exact arithmetic on
+# the measurement above, not an estimate. Two columns are held for what the
+# measurement leaves out: the trailing space and the right cap. Phone tiers and the minimal tier carry no bars.
+if [ "$LAYOUT" = "wide" ] && [ -n "$RATE_TIER" ]; then
+    BAR_N=0
+    [ -n "${FIVE_PCT:-}" ] && BAR_N=$((BAR_N + 1))
+    [ -n "${SEVEN_PCT:-}" ] && BAR_N=$((BAR_N + 1))
+    BAR_GROW=0
+    [ "$RATE_READY" = "1" ] && [ "$BAR_N" -gt 0 ] && BAR_GROW=$(( (L2_LEFT - 2) / BAR_N ))
+    [ "$BAR_GROW" -gt "$((BAR_MAX - BAR_MIN))" ] && BAR_GROW=$((BAR_MAX - BAR_MIN))
+    if [ "$BAR_GROW" -gt 0 ]; then
+        _build_bar_tiers "$((BAR_MIN + BAR_GROW))"
+        if [ "$RATE_TIER" = "full" ]; then RATE_STR="$RATE_FULL"; else RATE_STR="$RATE_COMPACT"; fi
+    fi
 fi
 L2C+="$RATE_STR"
 L2C+="$SVC_SEG"
