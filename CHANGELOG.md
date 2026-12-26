@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [v3.13.0] - 2026-12-26
+
+The statusline works with GLM and other models run through claudish.
+
 ### Added
 - GLM and other non-Claude models served through [claudish](https://github.com/MadAppGang/claudish) and LiteLLM: line 2 shows the plain model name (`glm-5.3-flash-max`, not `litellm@...`) and its context usage. Claude rate limits, account badge, dollar cost, prompt-cache timer and service status (and Codex limits, for a GPT model behind a provider prefix) are hidden, and their background fetches skipped, because they describe an account the session does not use.
 - Line 2 leaves room for the provider, cost and context segment claudish appends to it, for any model run through claudish.
@@ -420,7 +424,8 @@ Initial public release. Imported from a private mackup repo where the script liv
 - Terminal tab title set from the topic or directory.
 - Width-aware truncation of K8s context, branch, and topic to keep line 1 under the soft limit before Claude Code's `cli-truncate` drops line 2.
 
-[Unreleased]: https://github.com/vtmocanu/cc-statusline/compare/v3.12.0...HEAD
+[Unreleased]: https://github.com/vtmocanu/cc-statusline/compare/v3.13.0...HEAD
+[v3.13.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.12.0...v3.13.0
 [v3.12.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.11.0...v3.12.0
 [v3.11.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.10.0...v3.11.0
 [v3.10.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.9.0...v3.10.0
