@@ -396,6 +396,12 @@ GPT sessions have been observed to report one context window with every usage co
 
 Detection currently covers raw `gpt-*`, `claude-ocx-native--gpt-*`, `clodex:openai-oauth:gpt-*`, and `anthropic-openai-oauth__gpt-*` IDs, including a `[1m]` suffix. A short opaque alias such as `sol` cannot identify its provider by itself and is not detected. `clodex:openai:*` API-key routes are deliberately excluded because ChatGPT plan limits do not describe API-key usage.
 
+### GLM and other models through claudish or LiteLLM
+
+No setup is needed. When the active model is a `glm-*` id, or a claudish `provider@model` id that is not Claude, line 2 shows the plain model name and its context usage. Claude rate limits, account badge, dollar cost, prompt-cache timer and service status are hidden, and nothing is fetched for them, since they describe a Claude account the session does not use. Codex limits are hidden too for a prefixed GPT id such as `openrouter@gpt-...`.
+
+claudish runs your statusline itself and appends its own segment (provider, cost, context) to line 2. The cost there is claudish's estimate. Line 2 leaves room for that segment, using the token file claudish names in `CLAUDISH_TOKEN_FILE`; on narrow panes and phones there is no room, so the terminal clips it.
+
 ### Context export
 
 Off by default. With `STATUSLINE_CTX_EXPORT=1` (for example in the `statusLine.command` or the `env` block of `settings.json`), every render writes one JSON record for its session to `${XDG_STATE_HOME:-~/.local/state}/cc-statusline/ctx/<session_id>.json`, so other local tools can read a session's context fill without parsing transcripts. The directory is created mode 700 and each record mode 600; it is replaced atomically (temporary file, then rename), so a reader never sees a partial record. The write is synchronous and local, adds no network or background process, and any failure is silent: the statusline still renders and the previous record stays in place.
@@ -416,7 +422,7 @@ One line of JSON, schema version 1:
 | `source` | `native` (Claude Code's percentage), `tokens` (computed from token counts), `held` (a GPT pane re-showing its last value during an all-zero report), or `unknown` (no usable reading; `used_pct` is a display default). |
 | `stale` | `true` exactly when `source` is `held`. |
 | `ts` | Epoch seconds of this render (publication time, not when the API reported). Idle sessions keep advancing it on `refreshInterval` redraws. |
-| `model_id`, `effective_model_id` | Model on stdin and the one actually serving (they differ on GPT agent panes); `""` when not a plain id. |
+| `model_id`, `effective_model_id` | Model on stdin and the one actually serving (they differ on GPT agent panes, and `effective_model_id` drops a claudish `provider@` prefix); `""` when not a plain id. |
 | `cc_version` | Claude Code version, or `""`. |
 
 Treat `used_pct` as an exact current reading only when `source` is `native` or `tokens` and `0 <= now - ts < 180`; a fresh `held` or `unknown` record is still not exact. Records are not a liveness signal: a file outlives its session. While the export is on, a best-effort sweep at most about once a day (throttled by a `.gc` stamp in the directory) deletes records not rewritten for at least seven days (the exact boundary follows the platform `find -mtime` rounding). A record being refreshed at the instant of a sweep can be deleted too; the next render of that session writes it again. After turning the export off, delete the directory yourself.

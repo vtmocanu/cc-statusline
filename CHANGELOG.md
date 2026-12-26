@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- GLM and other non-Claude models served through [claudish](https://github.com/MadAppGang/claudish) and LiteLLM: line 2 shows the plain model name (`glm-5.3-flash-max`, not `litellm@...`) and its context usage. Claude rate limits, account badge, dollar cost, prompt-cache timer and service status (and Codex limits, for a GPT model behind a provider prefix) are hidden, and their background fetches skipped, because they describe an account the session does not use.
+- Line 2 leaves room for the provider, cost and context segment claudish appends to it, for any model run through claudish.
+
+### Changed
+- The staged, modified and untracked counts are read in parallel, so a slow `core.fsmonitor` daemon delays a render once instead of three times.
+
+### Fixed
+- The context export records `provider@model` ids in `model_id` instead of leaving it empty.
+
 ## [v3.12.0] - 2026-12-25
 
 Rate-limit bars show where usage should be by now.

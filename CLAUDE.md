@@ -145,6 +145,12 @@ Claude caches retain the four-field native / five-field authoritative format, wi
 
 The private GPT rate cache accepts the original seven fields plus an optional eighth available-credit balance. `codex-usage-fetch.sh` reads `.credits` from the same selected default Codex snapshot, with no extra request or credential access. Only finite nonnegative decimal strings (18 integer digits, 18 fractional digits maximum) with boolean `hasCredits` and `unlimited == false` are accepted, including zero even when `hasCredits == false`. Unlimited/malformed credits do not discard valid windows. Credit-only snapshots are accepted. `statusline.sh` independently validates the optional field and applies `STATUSLINE_GPT_AUTH_TTL`; it compacts the balance to two decimals (`54906.0662120000` becomes `54.91k cr`, zero is `0 cr`) beside the unchanged session estimate, with both measured in `COST_SEG` and dropped on phones. Balance follows `STATUSLINE_GPT_LIMITS`; `STATUSLINE_GPT_CREDITS` still controls only the estimate. Tests use the existing GPT cache seam, never another real cache. Hide the Claude profile badge on Codex-detected effective models, including transcript corrections and when GPT limits are off; preserve it for Claude models.
 
+## Proxied models (claudish / LiteLLM)
+
+`EXT_MODEL=1` marks a model served by neither the Claude nor the ChatGPT account: `glm-*`, or a claudish `provider@model` id unless the effective model is Claude. The prefix is stripped before the transcript comparison, except on Claude ids (`claude-x@20251001` is a Vertex version); `PROXIED_MODEL` remembers it, so a prefixed GPT id never enters the Codex-limits path. The export's `model_id` keeps the stdin id. Every Claude- or Codex-account segment and fetcher must check `EXT_MODEL`, including new ones.
+
+claudish 15.4.7 wraps the user's statusline command and appends its own segment to the last line, with no opt-out. `CLAUDISH_W` reserves an upper bound of that width on line 2 only, from `CLAUDISH_TOKEN_FILE`; the harness unsets that variable. Do not print the cost here too: claudish already does. Do not name `CLAUDISH_ACTIVE_MODEL_NAME` or `CLAUDISH_IS_LOCAL` in the `statusLine.command`: claudish then drops the user's statusline.
+
 ## Testing
 
 ### What the harness checks

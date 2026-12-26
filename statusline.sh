@@ -318,6 +318,24 @@ FIVE_PCT=$(_clamp_pct "$FIVE_PCT")
 SEVEN_PCT=$(_clamp_pct "$SEVEN_PCT")
 CACHE_PCT=$(_clamp_pct "$CACHE_PCT")
 
+# claudish names proxied models "provider@model" (litellm@glm-5.3-flash-max) on
+# stdin, while transcripts carry the bare id. Drop the prefix (and a "[1m]"
+# window tag) so both compare and display alike, and remember the transport:
+# openrouter@gpt-x is not the ChatGPT account the Codex limits describe, even
+# once the transcript says plain gpt-x. Claude ids are left alone, since
+# "claude-x@20251001" is a Vertex version. The export keeps the stdin id.
+# Claude is matched by shape (bare, Vertex, Bedrock, provider/ or provider@),
+# not by substring: "glm-5.3-claude-distill" is not a Claude model.
+_is_claude_model_id() { case "$1" in claude-*|*[/@.]claude-*) return 0 ;; *) return 1 ;; esac; }
+PROXIED_MODEL=0; STDIN_MODEL_ID="$MODEL_ID"
+_PROXY_ID_RE='^[A-Za-z0-9._-]+@([A-Za-z0-9._:/-]+)(\[[A-Za-z0-9]+\])?$'
+if ! _is_claude_model_id "$MODEL_ID" && [[ "$MODEL_ID" =~ $_PROXY_ID_RE ]]; then
+    _PROXY_BARE="${BASH_REMATCH[1]}"
+    PROXIED_MODEL=1
+    MODEL="${MODEL/#"$MODEL_ID"/$_PROXY_BARE}"
+    MODEL_ID="$_PROXY_BARE"; EFFECTIVE_MODEL_ID="$_PROXY_BARE"
+fi
+
 # Extract the effective serving model once, before any provider-specific cache
 # work. Agent panes can receive the parent model on stdin while their transcript
 # records the actual model. Keep every original correction gate: stdin must have
@@ -325,14 +343,13 @@ CACHE_PCT=$(_clamp_pct "$CACHE_PCT")
 # and charset-bounded. The display correction later reuses this validated value.
 TS_MODEL_ID=""
 if [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH" ]; then
-    TS_MODEL_ID=$(_reverse_file "$TRANSCRIPT_PATH" \
-        | grep -m1 '"type":"assistant"' \
+    TS_MODEL_ID=$(grep -m1 '"type":"assistant"' < <(_reverse_file "$TRANSCRIPT_PATH") \
         | grep -oE '"model":"[^"]+"' | head -1 || true)
     TS_MODEL_ID=${TS_MODEL_ID#'"model":"'}
     TS_MODEL_ID=${TS_MODEL_ID%'"'}
     if [ -n "$MODEL_ID" ] && [ -n "$TS_MODEL_ID" ] \
         && [ "${#TS_MODEL_ID}" -le 64 ] \
-        && [[ "$TS_MODEL_ID" =~ ^[a-zA-Z0-9._:-]+$ ]] \
+        && [[ "$TS_MODEL_ID" =~ ^[a-zA-Z0-9._:/-]+$ ]] \
         && [ "$TS_MODEL_ID" != "$MODEL_ID" ]; then
         EFFECTIVE_MODEL_ID="$TS_MODEL_ID"
     fi
@@ -350,8 +367,21 @@ _is_gpt_model_id() {
         *) return 1 ;;
     esac
 }
+# A model served by neither the Claude nor the ChatGPT account: GLM, or anything
+# behind a claudish provider prefix. Claude's limits, account badge, dollar
+# cost, cache timer and service status, and the Codex limits, do not apply.
+EXT_MODEL=0
+if ! _is_claude_model_id "$EFFECTIVE_MODEL_ID"; then
+    case "$EFFECTIVE_MODEL_ID" in
+        glm-*|*/glm-*) EXT_MODEL=1 ;;
+        *) EXT_MODEL=$PROXIED_MODEL ;;
+    esac
+fi
+if [ "$EXT_MODEL" = "1" ]; then
+    FIVE_PCT=""; SEVEN_PCT=""; FIVE_RESET_TS=""; SEVEN_RESET_TS=""
+fi
 GPT_EFFECTIVE_EARLY=0
-if [ "${STATUSLINE_GPT_LIMITS:-0}" = "1" ] && _is_gpt_model_id "$EFFECTIVE_MODEL_ID"; then
+if [ "${STATUSLINE_GPT_LIMITS:-0}" = "1" ] && [ "$EXT_MODEL" = "0" ] && _is_gpt_model_id "$EFFECTIVE_MODEL_ID"; then
     GPT_EFFECTIVE_EARLY=1
 fi
 
@@ -463,9 +493,9 @@ CTX_SNAP=""
 if [[ "$SESSION_ID" =~ ^[A-Za-z0-9._-]{1,128}$ ]]; then
     CTX_SNAP="${CC_STATUSLINE_CTX_CACHE:-$(_state_dir)/ctx-last-$SESSION_ID}"
 fi
-_CTX_MODEL_RE='^[][A-Za-z0-9._:/-]{1,128}$'
+_CTX_MODEL_RE='^[][A-Za-z0-9._:/@-]{1,128}$'
 if [ -n "$CTX_SNAP" ] && _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
-    && [[ "$EFFECTIVE_MODEL_ID" =~ $_CTX_MODEL_RE ]] && [[ "$MODEL_ID" =~ $_CTX_MODEL_RE ]] \
+    && [[ "$EFFECTIVE_MODEL_ID" =~ $_CTX_MODEL_RE ]] && [[ "$STDIN_MODEL_ID" =~ $_CTX_MODEL_RE ]] \
     && [ -n "$TRANSCRIPT_PATH" ] && [[ "$TRANSCRIPT_PATH" != *[$'\001'-$'\037\177']* ]]; then
     S_V=""; S_SID=""; S_RAW=""; S_EFF=""; S_SIZE=""; S_PCT=""; S_USE=""; S_EP=""
     S_DEV=""; S_INO=""; S_LEN=""; S_MD5=""; S_PATH=""
@@ -474,7 +504,7 @@ if [ -n "$CTX_SNAP" ] && _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
         IFS='|' read -r S_V S_SID S_RAW S_EFF S_SIZE S_PCT S_USE S_EP S_DEV S_INO S_LEN S_MD5 S_PATH \
             <"$CTX_SNAP" 2>/dev/null || true
         if [ "$S_V" = "v3" ] && [ "$S_SID" = "$SESSION_ID" ] \
-            && [ "$S_RAW" = "$MODEL_ID" ] && [ "$S_EFF" = "$EFFECTIVE_MODEL_ID" ] \
+            && [ "$S_RAW" = "$STDIN_MODEL_ID" ] && [ "$S_EFF" = "$EFFECTIVE_MODEL_ID" ] \
             && [ "$S_SIZE" = "$CTX_SIZE" ] && [ "$S_PATH" = "$TRANSCRIPT_PATH" ] \
             && [[ "$S_PCT" =~ ^(0|[1-9][0-9]?|100)$ ]] \
             && [[ "$S_USE" =~ ^[0-9]{1,15}\.[0-9]{1,15}\.[0-9]{1,15}$ ]] \
@@ -504,7 +534,7 @@ if [ -n "$CTX_SNAP" ] && _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
                 if [[ "$CTX_USAGE" =~ ^[0-9]{1,15}\ [0-9]{1,15}\ [0-9]{1,15}$ ]]; then
                     # shellcheck disable=SC2086  # three validated integers
                     CTX_ID=$(_ctx_transcript seed "$TRANSCRIPT_PATH" $CTX_USAGE \
-                        "$MODEL_ID" "$EFFECTIVE_MODEL_ID" || true)
+                        "$STDIN_MODEL_ID" "$EFFECTIVE_MODEL_ID" || true)
                 fi
                 if [[ "$CTX_ID" =~ ^(none|[0-9a-fA-F-]{36})\ ([0-9]{1,20})\ ([0-9]{1,20})\ ([0-9]{1,15})\ ([0-9a-f]{32})\ ([01])$ ]]; then
                     if [ "${BASH_REMATCH[6]}" = "1" ]; then
@@ -514,7 +544,7 @@ if [ -n "$CTX_SNAP" ] && _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
                         # Any failure deletes the old snapshot too: it holds an
                         # older value than this render shows, so keeping it would
                         # let a later all-zero frame resurrect a stale reading.
-                        if ! { printf 'v3|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$SESSION_ID" "$MODEL_ID" \
+                        if ! { printf 'v3|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$SESSION_ID" "$STDIN_MODEL_ID" \
                                    "$EFFECTIVE_MODEL_ID" "$CTX_SIZE" "$PCT" "${CTX_USAGE// /.}" "${BASH_REMATCH[1]}" \
                                    "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}" \
                                    "${BASH_REMATCH[5]}" "$TRANSCRIPT_PATH" >"$CTX_TMP" \
@@ -629,7 +659,7 @@ _rl_token() {
     printf '%s' "$tok"
 }
 RL_TOK=""; RL_KEY=""; RL_SCANNED=0
-if [ "${STATUSLINE_RL_SHARE:-1}" != "0" ]; then
+if [ "${STATUSLINE_RL_SHARE:-1}" != "0" ] && [ "$EXT_MODEL" = "0" ]; then
     if [ -n "${CC_STATUSLINE_RL_CACHE:-}" ]; then
         # Explicit path override wins outright; skip the key scan.
         RL_CACHE="$CC_STATUSLINE_RL_CACHE"
@@ -643,7 +673,7 @@ if [ "${STATUSLINE_RL_SHARE:-1}" != "0" ]; then
     fi
 fi
 
-if [ "${STATUSLINE_RL_SHARE:-1}" != "0" ] && [ "$GPT_EFFECTIVE_EARLY" != "1" ]; then
+if [ "${STATUSLINE_RL_SHARE:-1}" != "0" ] && [ "$GPT_EFFECTIVE_EARLY" != "1" ] && [ "$EXT_MODEL" = "0" ]; then
     # Reap a tmp left by an interrupted write, while still emitting the crash
     # newline the top-of-file EXIT trap guarantees. RL_TMP is "" outside a write,
     # so this is a no-op on a clean crash; disarmed at the normal output path.
@@ -908,7 +938,7 @@ if [ "${STATUSLINE_CTX_EXPORT:-0}" = "1" ] && [[ "$SESSION_ID" =~ ^[A-Za-z0-9._-
         fi ;;
     esac
     _CX_SIZE="${CTX_SIZE_EXP:-null}"
-    _CX_MID=""; [[ "$MODEL_ID" =~ $_CTX_MODEL_RE ]] && _CX_MID="$MODEL_ID"
+    _CX_MID=""; [[ "$STDIN_MODEL_ID" =~ $_CTX_MODEL_RE ]] && _CX_MID="$STDIN_MODEL_ID"
     _CX_EID=""; [[ "$EFFECTIVE_MODEL_ID" =~ $_CTX_MODEL_RE ]] && _CX_EID="$EFFECTIVE_MODEL_ID"
     _CX_VER=""; [[ "$CC_VERSION" =~ ^[0-9A-Za-z.+-]{1,32}$ ]] && _CX_VER="$CC_VERSION"
     (
@@ -959,8 +989,8 @@ elif _effort_word "${CLAUDE_EFFORT:-}"; then
 fi
 if [ -z "$EFFORT" ] && [ -n "$TRANSCRIPT_PATH" ] && [ -f "$TRANSCRIPT_PATH" ]; then
     # Read from end of file for speed on large transcripts
-    EFFORT=$(_reverse_file "$TRANSCRIPT_PATH" \
-        | grep -m1 -E '"content":"<local-command-stdout>(Set model to.*effort|Set effort level to)' \
+    EFFORT=$(grep -m1 -E '"content":"<local-command-stdout>(Set model to.*effort|Set effort level to)' \
+            < <(_reverse_file "$TRANSCRIPT_PATH") \
         | grep -oE '\b(low|medium|high|xhigh|max)\b' | tail -1 || true)
 fi
 if [ -z "$EFFORT" ]; then
@@ -1038,7 +1068,7 @@ fi
 # data means no rate segment until a successful fetch lands.
 GPT_ACTIVE=0
 GPT_BALANCE=""
-if [ "${STATUSLINE_GPT_LIMITS:-0}" = "1" ] && _is_gpt_model_id "$EFFECTIVE_MODEL_ID"; then
+if [ "${STATUSLINE_GPT_LIMITS:-0}" = "1" ] && [ "$EXT_MODEL" = "0" ] && _is_gpt_model_id "$EFFECTIVE_MODEL_ID"; then
     GPT_ACTIVE=1
     FIVE_PCT=""; FIVE_RESET_TS=""
     SEVEN_PCT=""; SEVEN_RESET_TS=""
@@ -1284,7 +1314,7 @@ _session_tok_scan() {
     [ "$SESSION_TOK_SCANNED" = "1" ] && return 0
     SESSION_TOK="$(_rl_token)"; SESSION_TOK_SCANNED=1
 }
-if ! _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
+if ! _is_gpt_model_id "$EFFECTIVE_MODEL_ID" && [ "$EXT_MODEL" = "0" ] \
     && [ "${STATUSLINE_PROFILE:-1}" != "0" ] && [ -r "$PROFILE_FILE" ] && [ -r "$CLAUDE_STATE" ]; then
     # Note: use `!= false` not `// true` — jq's `//` treats false as absent,
     # so `.enabled // true` would return true even when enabled is false.
@@ -1336,7 +1366,7 @@ fi
 #   STATUSLINE_CCSWAP=0          disable
 #   CC_STATUSLINE_CCSWAP_DIR     override ccswap's backup root (test seam)
 if { [ -z "$PROFILE_LABEL" ] || [ "${PROFILE_HINT:-0}" = "1" ]; } \
-    && ! _is_gpt_model_id "$EFFECTIVE_MODEL_ID" \
+    && ! _is_gpt_model_id "$EFFECTIVE_MODEL_ID" && [ "$EXT_MODEL" = "0" ] \
     && [ "${STATUSLINE_CCSWAP:-1}" != "0" ]; then
     CCSWAP_CFG="$CLAUDE_STATE"
     # Decide the token inside the same readability check that runs jq, so a
@@ -1709,9 +1739,14 @@ GIT_STATUS=""
 # as staged, producing a bogus "+N".)
 IN_WORKTREE=$(git rev-parse --is-inside-work-tree 2>/dev/null || echo "false")
 if [ -n "$BRANCH" ] && [ "$IN_WORKTREE" = "true" ]; then
-  STAGED=$(git diff --cached --numstat 2>/dev/null | wc -l | tr -d " ")
-  MODIFIED=$(git diff --numstat 2>/dev/null | wc -l | tr -d " ")
-  UNTRACKED=$(git ls-files --others --exclude-standard 2>/dev/null | wc -l | tr -d " ")
+  # Run together, not in turn: with core.fsmonitor on, each call can wait about
+  # a second on git's daemon, and claudish drops our output after 3 seconds.
+  STAGED=0; MODIFIED=0; UNTRACKED=0
+  exec 7< <(git diff --cached --numstat 2>/dev/null | wc -l) \
+       8< <(git diff --numstat 2>/dev/null | wc -l) \
+       9< <(git ls-files --others --exclude-standard 2>/dev/null | wc -l)
+  read -r STAGED <&7; read -r MODIFIED <&8; read -r UNTRACKED <&9
+  exec 7<&- 8<&- 9<&-
   [ "${STAGED:-0}" -gt 0 ]    && GIT_STATUS="+${STAGED}"
   [ "${MODIFIED:-0}" -gt 0 ]  && GIT_STATUS="${GIT_STATUS:+$GIT_STATUS }!${MODIFIED}"
   [ "${UNTRACKED:-0}" -gt 0 ] && GIT_STATUS="${GIT_STATUS:+$GIT_STATUS }?${UNTRACKED}"
@@ -1956,7 +1991,7 @@ esac
 # only Claude dollars; STATUSLINE_GPT_CREDITS controls the GPT session estimate.
 # The official available balance follows STATUSLINE_GPT_LIMITS independently.
 COST_SEG=""
-if [ "$GPT_ACTIVE" != "1" ] && [ "${STATUSLINE_COST:-1}" != "0" ] \
+if [ "$GPT_ACTIVE" != "1" ] && [ "$EXT_MODEL" = "0" ] && [ "${STATUSLINE_COST:-1}" != "0" ] \
     && [ "$(LC_ALL=C awk -v c="$COST_USD" 'BEGIN{print (c>0)?1:0}' 2>/dev/null)" = "1" ]; then
     COST_FMT=$(LC_ALL=C awk -v c="$COST_USD" 'BEGIN{ if (c>0 && c<0.005) printf "<0.01"; else printf "%.2f", c }' 2>/dev/null)
     COST_SEG=" ${DOT2} ${L2_TXT}\$${COST_FMT}${B2}"
@@ -2127,7 +2162,7 @@ fi
 PC_OPENAI=0
 case "${EFFECTIVE_MODEL_ID%%\[*}" in *gpt-*|*openai*) PC_OPENAI=1 ;; esac
 TIMER_SEG=""
-if [ "${STATUSLINE_CACHE_TIMER:-1}" != "0" ] && [ "$PC_OPENAI" = "0" ] && [ "$PC_OBS" = "true" ]; then
+if [ "${STATUSLINE_CACHE_TIMER:-1}" != "0" ] && [ "$PC_OPENAI" = "0" ] && [ "$EXT_MODEL" = "0" ] && [ "$PC_OBS" = "true" ]; then
     case "$PC_TTL" in 5m) PC_TTL_S=300 ;; 1h) PC_TTL_S=3600 ;; *) PC_TTL_S=0 ;; esac
     PC_REM=""
     if [ "$PC_WARM" = "false" ]; then
@@ -2178,6 +2213,8 @@ if [ "$GPT_ACTIVE" = "1" ]; then
              "$SVC_FETCH" >/dev/null 2>/dev/null &)
         fi
     fi
+elif [ "$EXT_MODEL" = "1" ]; then
+    SVC_CACHE=""; SVC_PAGE_URL=""   # no known status page: no icon, no fetch
 else
     SVC_CACHE="${CC_STATUSLINE_SVC_CACHE:-$(_state_dir)/service-status}"
     SVC_FETCH="$GENERIC_SVC_FETCH"
@@ -2580,6 +2617,24 @@ _apply_phone_l2() {
 # call, so the common (no-overflow) render costs just this measurement plus
 # the trailing line-padding measurement further down.
 TARGET=$((SAFE_WIDTH - WIDE_GLYPH_MARGIN))
+
+# claudish runs this script itself and appends " • PROVIDER • COST • CONTEXT"
+# (plus plan and allowance, when it has them) to our last line. It offers no way
+# to turn that off, so line 2 leaves room for it. The width comes from the token
+# file claudish renders from, rounded up where its own text can vary, plus the
+# two columns (trailing space, right cap) that end our line before it.
+CLAUDISH_W=0
+if [ -n "${CLAUDISH_TOKEN_FILE:-}" ] && [ -f "$CLAUDISH_TOKEN_FILE" ] && [ -r "$CLAUDISH_TOKEN_FILE" ]; then
+    CLAUDISH_W=$(jq -r '
+        def n: if type == "number" then . else 0 end;
+        def s: if type == "string" then . else "" end;
+        2 + 3 + (.provider_name | s | length | if . > 0 then . + 3 else 0 end)
+        + (.total_cost | n | floor | tostring | length + 6)
+        + 3 + (if (.context_window | n) > 0 then 22 else 11 end)
+        + ([.. | objects | select(has("used_pct")) | .id | s | length + 8] | max // 0)
+        + (if .allowance then 34 else 0 end)' "$CLAUDISH_TOKEN_FILE" 2>/dev/null || true)
+    [[ "$CLAUDISH_W" =~ ^[0-9]{1,3}$ ]] || CLAUDISH_W=0
+fi
 assemble_l1
 read -r L1_COLS BASE_W RFULL_W RCOMPACT_W RMINIMAL_W CACHE_W TIMER_W SVC_W < <(
     measure_cols "$L1C" "$L2C" "$RATE_FULL" "$RATE_COMPACT" "$RATE_MINIMAL" "$CACHE_SEG" "$TIMER_SEG" "$SVC_SEG" | tr '\n' ' '
@@ -2601,8 +2656,9 @@ CACHE_W=${CACHE_W:-0}; TIMER_W=${TIMER_W:-0}; SVC_W=${SVC_W:-0}
 # selection and is not sheddable, so a base that fits alone can still overflow
 # once it is added. Measured with the base-only form: a 72-column viewport had
 # BASE_W exactly equal to TARGET, kept the wide render, and emitted 74 columns.
+# The claudish suffix counts for the same reason.
 if [ "$LAYOUT" = "wide" ] && [ "$LAYOUT_FORCED" = "0" ] \
-   && [ "$((BASE_W + SVC_W))" -gt "$TARGET" ] 2>/dev/null; then
+   && [ "$((BASE_W + SVC_W))" -gt "$((TARGET - CLAUDISH_W))" ] 2>/dev/null; then
     LAYOUT=phone
     _apply_phone_l2
     assemble_l1
@@ -2703,7 +2759,11 @@ done
 # not squeezed out by cache); cache takes only what is left after it. Only the
 # service icon's actual width is reserved (SVC_W is 0 when no status is shown),
 # so the full tier with reset countdowns is kept whenever it genuinely fits.
-AVAIL=$((TARGET - BASE_W - SVC_W))
+# When not even the base fits beside the claudish suffix (phones), rate tiers
+# use the full width: the terminal then clips the suffix, not our data.
+L2_TARGET=$((TARGET - CLAUDISH_W))
+[ "$((BASE_W + SVC_W))" -gt "$L2_TARGET" ] && L2_TARGET=$TARGET
+AVAIL=$((L2_TARGET - BASE_W - SVC_W))
 RATE_STR=""; RATE_W=0; RATE_TIER=""
 if   [ "$RFULL_W"    -gt 0 ] && [ "$RFULL_W"    -le "$AVAIL" ] 2>/dev/null; then RATE_STR="$RATE_FULL";    RATE_W=$RFULL_W; RATE_TIER=full
 elif [ "$RCOMPACT_W" -gt 0 ] && [ "$RCOMPACT_W" -le "$AVAIL" ] 2>/dev/null; then RATE_STR="$RATE_COMPACT"; RATE_W=$RCOMPACT_W; RATE_TIER=compact
@@ -2711,7 +2771,7 @@ elif [ "$RMINIMAL_W" -gt 0 ] && [ "$RMINIMAL_W" -le "$AVAIL" ] 2>/dev/null; then
 fi
 # The cooldown timer outranks the hit rate: it is most urgent in its last
 # minute, exactly when "<1m·5m" is widest, so the hit rate is shed first.
-L2_LEFT=$((TARGET - BASE_W - RATE_W - SVC_W))
+L2_LEFT=$((L2_TARGET - BASE_W - RATE_W - SVC_W))
 if [ "$((CACHE_W + TIMER_W))" -le "$L2_LEFT" ] 2>/dev/null; then
     L2C+="${CACHE_SEG}${TIMER_SEG}"; L2_LEFT=$((L2_LEFT - CACHE_W - TIMER_W))
 elif [ "$TIMER_W" -gt 0 ] && [ "$TIMER_W" -le "$L2_LEFT" ] 2>/dev/null; then
@@ -2776,6 +2836,8 @@ fi
     if [ "$L1_COLS" -gt 10 ] 2>/dev/null && [ "$L1_COLS" -lt "$SYNC_W" ] 2>/dev/null; then
         L1C+="${BG1}$(printf '%*s' "$((SYNC_W - L1_COLS))" '')"
     fi
+    # Padding never takes columns the claudish suffix could use.
+    [ "$CLAUDISH_W" -gt 0 ] && [ "$SYNC_W" -gt "$((TARGET - CLAUDISH_W))" ] && SYNC_W=$((TARGET - CLAUDISH_W))
     if [ "$L2_COLS" -gt 10 ] 2>/dev/null && [ "$L2_COLS" -lt "$SYNC_W" ] 2>/dev/null; then
         L2C+="${BG2}$(printf '%*s' "$((SYNC_W - L2_COLS))" '')"
     fi

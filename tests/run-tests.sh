@@ -58,6 +58,8 @@ unset CLAUDE_CODE_OAUTH_TOKEN
 export CC_STATUSLINE_TOKEN_SCAN=0
 # Badges read the config CLAUDE_CONFIG_DIR names: never the runner's own.
 unset CLAUDE_CONFIG_DIR
+# A suite run from inside a claudish session must not reserve its suffix.
+unset CLAUDISH_TOKEN_FILE
 
 # Isolate the service-status cache and fetcher from the host. The
 # statusline reads CC_STATUSLINE_SVC_CACHE / CC_STATUSLINE_SVC_FETCH env
@@ -1391,6 +1393,163 @@ EOF
     elif ! _has "$raw" "https://status.claude.com" || _has "$raw" "status.openai.com"; then
         _rl_fail "$name" "Claude service hyperlink changed provider"
     else _rl_pass "$name"; fi
+}
+
+# ── Proxied-model tests (GLM through claudish/LiteLLM) ─────────────────────
+proxied_model_tests() {
+    printf '\n'
+    printf 'proxied-model tests\n'
+    printf '%s\n' "------------------------------------------------------------"
+    local out="$SCRATCH/px-out" err="$SCRATCH/px-err" svc="$SCRATCH/px-svc" rl="$SCRATCH/px-rl"
+    local tok="$SCRATCH/px-tokens.json" hit="$SCRATCH/px-hit" fetch="$SCRATCH/px-fetch.sh"
+    local tr="$SCRATCH/px-tr.jsonl" name l2 id w free bare
+    printf 'operational\n' >"$svc"
+    # Authoritative Claude limits that must never surface on a proxied model.
+    printf '41|1700009000|42|1700361000|1699999990\n' >"$rl"
+    printf '#!/usr/bin/env bash\nprintf hit >>"%s"\n' "$hit" >"$fetch"; chmod +x "$fetch"
+    printf '{"input_tokens":68719,"total_cost":0.254,"context_window":"unknown","provider_name":"LiteLLM","is_estimated":true}' >"$tok"
+
+    _px_json() {  # _px_json <model-id> [transcript]
+        printf '{"model":{"display_name":"%s","id":"%s"},"cwd":"/home/test/px","session_id":"px",' "$1" "$1"
+        printf '"transcript_path":"%s","context_window":{"remaining_percentage":93,"context_window_size":1000000,' "${2:-}"
+        printf '"current_usage":{"input_tokens":1903,"cache_creation_input_tokens":0,"cache_read_input_tokens":66816}},'
+        printf '"cost":{"total_duration_ms":300000,"total_cost_usd":1.23},'
+        printf '"prompt_cache":{"caching_observed":true,"warm":true,"ttl":"1h","expires_at":1700002520},'
+        printf '"rate_limits":{"five_hour":{"used_percentage":31,"resets_at":1700009000},"seven_day":{"used_percentage":32,"resets_at":1700361000}}}'
+    }
+    _px_run() {  # _px_run <model-id> [transcript]; extra env comes from the caller
+        rm -f "$hit"
+        (cd "$SCRATCH" && _px_json "$@" | CC_STATUSLINE_SVC_CACHE="$svc" CC_STATUSLINE_RL_CACHE="$rl" \
+            bash "$STATUSLINE") >"$out" 2>"$err"
+        l2=$(_rl_l2 "$out")
+    }
+
+    # Prefixed, bare and non-GLM ids: bare name, context kept, no Claude data.
+    for id in litellm@glm-5.3-flash-max glm-5.3-flash-max openrouter@z-ai/glm-5.3 litellm@kimi-k3 'litellm@glm-5.3-flash-max[1m]' openrouter@gpt-6.1-sol litellm@glm-5.3-claude-distill glm-5.3-claude-distill; do
+        name="proxied-no-claude-data-${id//\//_}"
+        _px_run "$id"
+        if [ -s "$err" ]; then _rl_fail "$name" "non-empty stderr: $(head -1 "$err")"
+        elif bare=${id#*@}; ! _has "$l2" " ${bare%%\[*} " || _has "$l2" "@"; then _rl_fail "$name" "model name: $l2"
+        elif ! _has "$l2" "7%" || ! _has "$l2" "69k/1M"; then _rl_fail "$name" "context lost: $l2"
+        elif _has "$l2" "5h" || _has "$l2" "7d" || _has "$l2" '$' || _has "$l2" "✓" || _has "$l2" "42m"; then
+            _rl_fail "$name" "Claude data on a proxied model: $l2"
+        else _rl_pass "$name"; fi
+    done
+
+    # Stale caches and a mapped badge: Claude spawns both fetchers and shows
+    # the badge (the control), a proxied model does neither.
+    local home="$SCRATCH/px-home" stale="$SCRATCH/px-stale"
+    mkdir -p "$home/.claude"; _ccswap_login "$home/.claude.json" a@b.c org
+    printf '{"profiles":{"11111111-2222-3333-4444-555555555555":{"label":"MINE"}}}\n' >"$home/.claude/profile-labels.json"
+    printf '#!/usr/bin/env bash\nprintf hit >"$CC_STATUSLINE_%s.hit"\n' SVC_CACHE >"$fetch"
+    printf '#!/usr/bin/env bash\nprintf hit >"$CC_STATUSLINE_%s.hit"\n' RL_CACHE >"$fetch.rl"; chmod +x "$fetch" "$fetch.rl"
+    for id in claude-opus-5 litellm@glm-5.3-flash-max openrouter@gpt-6.1-sol; do
+        name="proxied-fetch-and-badge-$id"
+        rm -f "$stale".*
+        (cd "$SCRATCH" && _px_json "$id" | HOME="$home" STATUSLINE_PROFILE=1 \
+            CC_STATUSLINE_SVC_CACHE="$stale.svc" CC_STATUSLINE_RL_CACHE="$stale.rl" \
+            CC_STATUSLINE_SVC_FETCH="$fetch" CC_STATUSLINE_RL_FETCH="$fetch.rl" \
+            bash "$STATUSLINE") >"$out" 2>"$err"
+        l2=$(_rl_l2 "$out")
+        if [ "$id" = claude-opus-5 ]; then
+            if ! _wait_for_content "$stale.svc.hit" hit || ! _wait_for_content "$stale.rl.hit" hit || ! _has "$l2" MINE; then
+                _rl_fail "$name" "control did not fetch or badge: $l2"
+            else _rl_pass "$name"; fi
+        else
+            sleep 0.5   # the fetchers would run in the background
+            if [ -e "$stale.svc.hit" ] || [ -e "$stale.rl.hit" ] || [ -e "$stale.rl.fetching" ] || _has "$l2" MINE; then
+                _rl_fail "$name" "Claude fetch or badge on a proxied model: $l2"
+            else _rl_pass "$name"; fi
+        fi
+    done
+
+    # The transport survives a transcript that names the bare GPT id: no Codex
+    # limits, which a bare GPT session (the control) does show.
+    local gcache="$SCRATCH/px-gpt"
+    printf '|||65|1700361000|604800|1699999990\n' >"$gcache"
+    printf '{"type":"assistant","message":{"model":"gpt-6.1-sol"}}\n' >"$tr"
+    for id in gpt-6.1-sol openrouter@gpt-6.1-sol; do
+        name="proxied-gpt-codex-limits-$id"
+        STATUSLINE_GPT_LIMITS=1 CC_STATUSLINE_GPT_CACHE="$gcache" _px_run "$id" "$tr"
+        w=0; _has "$l2" "65%" && w=1
+        if [ "$w" = "$([ "$id" = gpt-6.1-sol ] && echo 1 || echo 0)" ] && ! _has "$l2" '$'; then _rl_pass "$name"
+        else _rl_fail "$name" "$l2"; fi
+    done
+
+    # A held context percentage belongs to one transport: switching the session
+    # to a prefixed id must not re-show the bare id's snapshot.
+    local z='"current_usage":{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"total_input_tokens":0,"total_output_tokens":0,"used_percentage":0,"remaining_percentage":100,"context_window_size":1000000'
+    printf '{"type":"assistant","message":{"model":"gpt-6.1-sol","usage":{"input_tokens":1903,"cache_creation_input_tokens":0,"cache_read_input_tokens":66816,"output_tokens":5}}}\n' >"$tr"
+    for id in gpt-6.1-sol openrouter@gpt-6.1-sol; do
+        name="proxied-context-hold-$id"
+        rm -f "$SCRATCH/px-snap"
+        CC_STATUSLINE_CTX_CACHE="$SCRATCH/px-snap" _px_run gpt-6.1-sol "$tr"
+        (cd "$SCRATCH" && printf '{"model":{"display_name":"%s","id":"%s"},"cwd":"/home/test/px","session_id":"px","transcript_path":"%s","context_window":{%s}}' "$id" "$id" "$tr" "$z" \
+            | STATUSLINE_CTX_EXPORT=1 CC_STATUSLINE_CTX_CACHE="$SCRATCH/px-snap" bash "$STATUSLINE") >"$out" 2>"$err"
+        w=$(jq -r .source "$CC_STATUSLINE_CTX_EXPORT_DIR/px.json" 2>&1)
+        if [ "$id" = gpt-6.1-sol ] && [ "$w" = held ]; then _rl_pass "$name"
+        elif [ "$id" != gpt-6.1-sol ] && [ "$w" != held ]; then _rl_pass "$name"
+        else _rl_fail "$name" "source $w"; fi
+    done
+
+    # The export keeps the stdin id and the bare effective one.
+    name="proxied-export-ids"
+    STATUSLINE_CTX_EXPORT=1 _px_run litellm@glm-5.3-flash-max
+    if jq -e '.model_id == "litellm@glm-5.3-flash-max" and .effective_model_id == "glm-5.3-flash-max"' \
+        "$CC_STATUSLINE_CTX_EXPORT_DIR/px.json" >/dev/null 2>&1; then _rl_pass "$name"
+    else _rl_fail "$name" "$(cat "$CC_STATUSLINE_CTX_EXPORT_DIR/px.json" 2>&1)"; fi
+
+    # A GLM subagent reports its Claude parent on stdin; the reverse is Claude.
+    for id in glm-5.3-flash-max z-ai/glm-5.3; do
+        name="proxied-glm-subagent-transcript-${id//\//_}"
+        printf '{"type":"assistant","message":{"model":"%s"}}\n' "$id" >"$tr"
+        _px_run claude-opus-5 "$tr"
+        if ! _has "$l2" "$id" || _has "$l2" "7d" || _has "$l2" '$'; then _rl_fail "$name" "$l2"
+        else _rl_pass "$name"; fi
+    done
+    name="proxied-claude-transcript-stays-claude"
+    printf '{"type":"assistant","message":{"model":"claude-opus-5"}}\n' >"$tr"
+    _px_run litellm@glm-5.3-flash-max "$tr"
+    if ! _has "$l2" "Opus 5" || ! _has "$l2" "7d" || ! _has "$l2" '$1.23'; then _rl_fail "$name" "$l2"
+    else _rl_pass "$name"; fi
+
+    # Vertex and Bedrock Claude ids stay Claude.
+    for id in claude-haiku-4-5@20251001 us.anthropic.claude-opus-5-v1:0 anthropic/claude-opus-5; do
+        name="proxied-claude-id-kept-$id"
+        _px_run "$id"
+        if ! _has "$l2" "$id" || ! _has "$l2" "7d"; then _rl_fail "$name" "$l2"; else _rl_pass "$name"; fi
+    done
+
+    # claudish appends its own segment to line 2: leave room for the real text.
+    local suffix=" • LiteLLM • ~\$0.254 • 68k tokens"
+    for id in litellm@glm-5.3-flash-max claude-opus-5; do
+        for w in 110 130; do
+            name="claudish-suffix-fits-$id-$w"
+            CLAUDISH_TOKEN_FILE="$tok" STATUSLINE_WIDTH=$w _px_run "$id"
+            free=$((w - $(sed -n '2p' "$out" | vis_cols)))
+            if [ -s "$err" ]; then _rl_fail "$name" "non-empty stderr: $(head -1 "$err")"
+            elif [ "$free" -lt "$(printf '%s' "$suffix" | vis_cols)" ]; then _rl_fail "$name" "only $free columns left: $l2"
+            else _rl_pass "$name"; fi
+        done
+    done
+    # So do narrower panes, across the switch from the wide to the phone layout.
+    for w in 70 80 90 $(seq 94 109); do
+        name="claudish-suffix-fits-phone-$w"
+        CLAUDISH_TOKEN_FILE="$tok" COLUMNS=$w STATUSLINE_WIDTH=130 _px_run claude-opus-5
+        free=$((w - $(sed -n '2p' "$out" | vis_cols)))
+        if [ -s "$err" ]; then _rl_fail "$name" "non-empty stderr: $(head -1 "$err")"
+        elif [ "$free" -lt "$(printf '%s' "$suffix" | vis_cols)" ]; then _rl_fail "$name" "only $free columns left: $l2"
+        else _rl_pass "$name"; fi
+    done
+    # A malformed or missing token file reserves nothing and stays silent.
+    _px_run claude-opus-5; local plain="$l2"
+    for id in malformed missing; do
+        name="claudish-token-file-$id"
+        printf 'not json' >"$tok"; [ "$id" = missing ] && rm -f "$tok"
+        CLAUDISH_TOKEN_FILE="$tok" _px_run claude-opus-5
+        if [ -s "$err" ] || [ "$l2" != "$plain" ]; then _rl_fail "$name" "$(head -1 "$err") $l2"
+        else _rl_pass "$name"; fi
+    done
 }
 
 # ── Update-indicator tests ─────────────────────────────────────────────────
@@ -4559,6 +4718,7 @@ context_hold_tests
 ctx_export_tests
 ctx_pair_tests
 ccswap_badge_tests
+proxied_model_tests
 fi
 if [ "${STATUSLINE_TEST_SCOPE:-}" != base ]; then
 classic_golden_tests
