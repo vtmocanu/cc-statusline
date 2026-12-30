@@ -227,8 +227,8 @@ STATUSLINE_BAR_WIDTH=5`, which must stay byte-identical.
 
 `statusline.sh --list-themes` is the chooser's source of names. Theme precedence
 is the environment (including an explicitly empty value), then the first line
-of `$XDG_CONFIG_HOME/cc-statusline/theme`, then `tokyo-auto`; unknown values and
-the `default` alias choose `tokyo-auto`. With no explicit choice, an existing
+of `$XDG_CONFIG_HOME/cc-statusline/theme`, then `mono-auto`; unknown values and
+the `default` alias choose `mono-auto`. With no explicit choice, an existing
 color-overrides file selects `classic` for migration compatibility. Whitespace is stripped from the file using bash builtins. Tests isolate
 the theme file alongside the layout file. The chooser resolves the same dev
 override as the brew wrapper and previews with scratch HOME/config/caches,
@@ -242,7 +242,14 @@ original bytes, including escape spelling and order. Only `classic` and
 builder; segmented themes assemble every cap and join before measurement and
 use the same truncation ladder. OSC 8 wrappers remain confined to fixed glyphs.
 
-`tokyo-auto` follows OS appearance, with a private atomic `epoch|dark/light`
+Per-role inks are optional tokens that default to the style's shared ink, so
+older themes keep their bytes: `L1_HANDLE_FG`, `L1_BRANCH_FG`, `L1_DIRTY_FG`
+(flat builder) and `SEG_HANDLE_FG`, `SEG_TOPIC_FG`, `SEG_DIRTY_FG` (segmented
+builder). `L2_PLAIN=1` keeps line 2 unboxed with a separator-colored rule in
+any style. Mono (the default) and Lumen paint no line-2 background, so their
+text colors must stay readable on an unknown terminal background.
+
+`mono-auto` and `tokyo-auto` follow OS appearance, with a private atomic `epoch|dark/light`
 cache and a 60-second TTL. Hot reads use builtin `read` and the existing NOW;
 future or malformed records are stale. Probes use a two-second timeout and
 cache failures as dark. The chooser uses the same `--resolve-theme NAME`

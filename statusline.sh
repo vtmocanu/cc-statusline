@@ -4,7 +4,7 @@ trap 'printf "\n"' EXIT  # ensure at least empty output on crash
 [ "${STATUSLINE_DEBUG:-}" = "1" ] && exec 2>/tmp/statusline-debug.log
 
 # One source of theme names for validation and the packaged chooser.
-THEME_NAMES=(classic hue-dark nord phosphor synthwave tokyo-night tokyo-day tokyo-auto gruvbox dracula catppuccin default)
+THEME_NAMES=(classic hue-dark nord phosphor synthwave tokyo-night tokyo-day tokyo-auto gruvbox dracula catppuccin lumen-dark lumen-light mono-dark mono-light halo-dark halo-light mono-auto default)
 _theme_valid() {
     local name
     for name in "${THEME_NAMES[@]}"; do [ "$1" = "$name" ] && return 0; done
@@ -114,12 +114,16 @@ _appearance() {
 }
 _theme_resolve() {
     THEME_RESOLVED="$1"
-    [ "$THEME_RESOLVED" != default ] || THEME_RESOLVED=tokyo-auto
-    _theme_valid "$THEME_RESOLVED" || THEME_RESOLVED=tokyo-auto
-    if [ "$THEME_RESOLVED" = tokyo-auto ]; then
-        _appearance
-        case "$APPEARANCE" in light) THEME_RESOLVED=tokyo-day ;; *) THEME_RESOLVED=tokyo-night ;; esac
-    fi
+    [ "$THEME_RESOLVED" != default ] || THEME_RESOLVED=mono-auto
+    _theme_valid "$THEME_RESOLVED" || THEME_RESOLVED=mono-auto
+    case "$THEME_RESOLVED" in
+        mono-auto)
+            _appearance
+            case "$APPEARANCE" in light) THEME_RESOLVED=mono-light ;; *) THEME_RESOLVED=mono-dark ;; esac ;;
+        tokyo-auto)
+            _appearance
+            case "$APPEARANCE" in light) THEME_RESOLVED=tokyo-day ;; *) THEME_RESOLVED=tokyo-night ;; esac ;;
+    esac
 }
 # Internal chooser path shares exactly the renderer's resolver, without stdin.
 if [ "${1:-}" = --resolve-theme ]; then
@@ -1512,7 +1516,7 @@ if [ "${STATUSLINE_TOPIC:-1}" != "0" ]; then
 fi
 
 # The old look is Classic; explicit/unknown choices use the OS-auto default.
-THEME=tokyo-auto
+THEME=mono-auto
 if [ "${STATUSLINE_THEME+x}" = x ]; then
     THEME="$STATUSLINE_THEME"
 else
@@ -1584,6 +1588,10 @@ CAP2_L="\033[38;2;0;0;0m${NF_CORNER_BL}"; CAP2_R="\033[38;2;0;0;0m${NF_CORNER_BR
 THEME_STYLE=flat
 SEG_JOIN=$'\xee\x82\xb0'; SEG_OPEN=$'\xee\x82\xb2'
 SEG_PILL_L=$'\xee\x82\xb6'; SEG_PILL_R=$'\xee\x82\xb4'
+# Optional per-role inks; empty means the style's shared ink. L2_PLAIN keeps
+# line 2 as unboxed text with a faint rule, whatever the line-1 style.
+SEG_HANDLE_FG=""; SEG_TOPIC_FG=""; SEG_DIRTY_FG=""; L2_PLAIN=""
+L1_HANDLE_FG=""; L1_BRANCH_FG=""; L1_DIRTY_FG=""
 
 # Hex conversion and token assignment use bash printf -v, with no forks.
 # All inputs below are trusted palette constants, never user-controlled text.
@@ -1686,13 +1694,72 @@ case "$THEME" in
         BAR_FILL="●"; BAR_EMPTY="○"
         CAP2_L="${CAP2_FG}${SEG_PILL_L}"; CAP2_R="${CAP2_FG}${SEG_PILL_R}"
         ;;
+    lumen-dark)  # Tinted identity chips, one solid accent, unboxed telemetry.
+        _theme_palette 0d1117 edeef0 43484e 0d1117 b4b9c1 6f7681 3dd68c ffc53d ff8a8a 70b8ff
+        _theme_roles 5b5bd6 23264f 22262e 22262e 1b1e25 1b1e25 22262e
+        BG2="\033[49m"; CAP2_L=""; CAP2_R=""; L2_PLAIN=1
+        _theme_fg SEG_INK ffffff; SEG_HANDLE_FG="${SEG_INK}\033[1m"
+        _theme_fg SEG_TOPIC_FG b9b3ff; SEG_TOPIC_FG+="\033[1m"
+        SEG_DIR_FG="$TXT_FG"; SEG_BRANCH_FG="$L2_TXT"; SEG_DIRTY_FG="$CLR_GOLD"
+        SEG_RIGHT_FG="$L2_TXT"; SEG_RIGHT_DIM="$L2_DIM"; THEME_STYLE=pill
+        BAR_FILL="━"; BAR_EMPTY="━"; _theme_fg BAR_TRACK 2e333b
+        ;;
+    lumen-light)
+        _theme_palette f2f1ef 1c2024 c4c6cf f2f1ef 3d424a 737882 1a7f4e 9a5b00 c62a2f 0b68a8
+        _theme_roles 5b5bd6 dfe0ff dcdce2 dcdce2 e4e4e9 e4e4e9 dcdce2
+        BG2="\033[49m"; CAP2_L=""; CAP2_R=""; L2_PLAIN=1
+        _theme_fg SEG_INK ffffff; SEG_HANDLE_FG="${SEG_INK}\033[1m"
+        _theme_fg SEG_TOPIC_FG 4a46b8; SEG_TOPIC_FG+="\033[1m"
+        SEG_DIR_FG="$TXT_FG"; SEG_BRANCH_FG="$L2_TXT"; SEG_DIRTY_FG="$CLR_GOLD"
+        SEG_RIGHT_FG="$L2_TXT"; SEG_RIGHT_DIM="$L2_DIM"; THEME_STYLE=pill
+        BAR_FILL="━"; BAR_EMPTY="━"; _theme_fg BAR_TRACK cfd0d8
+        ;;
+    mono-dark)  # No surfaces: gray hierarchy, one accent, color only for state.
+        _theme_palette 000000 e6e8eb 3a3f47 000000 a8adb5 646b75 3dd68c ffc53d ff8a8a 70b8ff
+        BG1="\033[49m"; BG2="\033[49m"; L2_PLAIN=1
+        CAP1_L=""; CAP1_R=""; CAP2_L=""; CAP2_R=""
+        _theme_fg L1_HANDLE_FG b1a9ff; L1_HANDLE_FG+="\033[1m"
+        L1_BRANCH_FG="$L2_TXT"; L1_DIRTY_FG="$CLR_GOLD"
+        BAR_FILL="━"; BAR_EMPTY="─"; _theme_fg BAR_TRACK 3a3f47
+        ;;
+    mono-light)
+        _theme_palette ffffff 1c2024 c4c6cf ffffff 4b5059 7a7f89 1a7f4e 9a5b00 c62a2f 0b68a8
+        BG1="\033[49m"; BG2="\033[49m"; L2_PLAIN=1
+        CAP1_L=""; CAP1_R=""; CAP2_L=""; CAP2_R=""
+        _theme_fg L1_HANDLE_FG 5753c6; L1_HANDLE_FG+="\033[1m"
+        L1_BRANCH_FG="$L2_TXT"; L1_DIRTY_FG="$CLR_GOLD"
+        BAR_FILL="━"; BAR_EMPTY="─"; _theme_fg BAR_TRACK c4c6cf
+        ;;
+    halo-dark)  # Solid capsules on a warm rose-to-mint ramp.
+        _theme_palette 14161f e8e9f0 4a4e5e 242838 dfe1ea 8388a0 8fe0b4 ffd27a ff8fa3 8fc4ff
+        _theme_roles f38ba0 f7a97f f5d08a 9fdcc0 242838 242838 8fc4ff
+        _theme_fg SEG_INK 14161f; SEG_DIR_FG="$SEG_INK"; SEG_BRANCH_FG="$SEG_INK"
+        SEG_RIGHT_FG="$SEG_INK"; _theme_fg SEG_RIGHT_DIM 3a4a66
+        UPD_CLR="${SEG_INK}\033[1m"; THEME_STYLE=pill
+        BAR_FILL="━"; BAR_EMPTY="━"; _theme_fg BAR_TRACK 3d4257
+        CAP2_L="${CAP2_FG}${SEG_PILL_L}"; CAP2_R="${CAP2_FG}${SEG_PILL_R}"
+        ;;
+    halo-light)
+        _theme_palette f6f6f9 2a2e3a b4b8c6 e6e7ee 2a2e3a 6c7184 1a7f4e 9a5b00 c62a2f 0b68a8
+        _theme_roles c93d63 cf6a26 a87900 1f8f68 e6e7ee e6e7ee 3f6fd8
+        _theme_fg SEG_INK ffffff; SEG_DIR_FG="$SEG_INK"; SEG_BRANCH_FG="$SEG_INK"
+        SEG_RIGHT_FG="$SEG_INK"; _theme_fg SEG_RIGHT_DIM d5def5
+        UPD_CLR="${SEG_INK}\033[1m"; THEME_STYLE=pill
+        BAR_FILL="━"; BAR_EMPTY="━"; _theme_fg BAR_TRACK c9ccd8
+        CAP2_L="${CAP2_FG}${SEG_PILL_L}"; CAP2_R="${CAP2_FG}${SEG_PILL_R}"
+        ;;
 esac
 BAR_TRACK="${BAR_TRACK:-$L2_DIM}"
 B="${RST}${BG1}"; B2="${RST}${BG2}"
 SEP="\033[38;2;${SEP_R};${SEP_G};${SEP_B}m${SEP_CH}"
 SEP2="${L2_DIM}${SEP2_CH}${B2}"; DOT2="${L2_DIM}${DOT2_CH}${B2}"
+[ -n "$L1_HANDLE_FG" ] || L1_HANDLE_FG="$TXT_BOLD"
+[ -n "$L1_BRANCH_FG" ] || L1_BRANCH_FG="$TXT_FG"
+[ -n "$L1_DIRTY_FG" ] || L1_DIRTY_FG="$TXT_FG"
 PEER_DIM="\033[38;2;${SEP_R};${SEP_G};${SEP_B}m"
 PEER_FG="$TXT_FG"; PEER_BOLD="$TXT_BOLD"; PEER_B="$B"
+# With no painted surface the rule color is too faint to carry idle counts.
+[ -z "$L2_PLAIN" ] || PEER_DIM="$L2_DIM"
 if [ "$THEME" = synthwave ]; then
     SEP="\033[38;2;${SEP_R};${SEP_G};${SEP_B};1m${SEP_CH}"
     PEER_DIM="\033[38;2;${SEP_R};${SEP_G};${SEP_B};1m"
@@ -1711,11 +1778,16 @@ if [ "$THEME_STYLE" != "flat" ]; then
         SEP="${RST}\033[38;2;${SEG_RIGHT_BG}m${SEG_PILL_L}"
         CAP1_R="\033[38;2;${SEG_RIGHT_BG}m${SEG_PILL_R}"
         SEP2="${RST}${CAP2_FG}${SEG_PILL_R}${RST} ${CAP2_FG}${SEG_PILL_L}${B2}"
+        [ -n "$SEG_DIRTY_FG" ] || SEG_DIRTY_FG="$SEG_INK"
     else
         SEP="${RST}\033[38;2;${SEG_RIGHT_BG}m${SEG_OPEN}"
         CAP1_R="\033[38;2;${SEG_RIGHT_BG}m${SEG_JOIN}"
     fi
+    [ -n "$SEG_HANDLE_FG" ] || SEG_HANDLE_FG="${SEG_INK}\033[1m"
+    [ -n "$SEG_TOPIC_FG" ] || SEG_TOPIC_FG="${SEG_INK}\033[1m"
+    [ -n "$SEG_DIRTY_FG" ] || SEG_DIRTY_FG="$CLR_GOLD"
 fi
+[ -z "$L2_PLAIN" ] || SEP2="\033[38;2;${SEP_R};${SEP_G};${SEP_B}m${SEP2_CH}${B2}"
 # Threshold color for a percentage. Default scale: low is good (sage), high is
 # bad (coral). Pass "invert" as $2 for metrics where high is GOOD, e.g. the
 # cache hit rate (green when most of the context is served from cache, coral
@@ -1911,16 +1983,15 @@ _seg_add() {  # background RGB, foreground SGR, content
 _assemble_l1_seg() {
     L1C="${RST}"; SEG_PREV_BG=""
     if [ "$LAYOUT" != "phone" ]; then
-        [ -n "$SESSION_HANDLE" ] && _seg_add "$SEG_HANDLE_BG" "${SEG_INK}\033[1m" "@${SESSION_HANDLE}"
+        [ -n "$SESSION_HANDLE" ] && _seg_add "$SEG_HANDLE_BG" "$SEG_HANDLE_FG" "@${SESSION_HANDLE}"
         [ -n "$PEER_SEG" ] && _seg_add "$SEG_PEER_BG" "$PEER_FG" "$PEER_SEG"
-        [ -n "$TOPIC" ] && _seg_add "$SEG_TOPIC_BG" "${SEG_INK}\033[1m" "$TOPIC"
+        [ -n "$TOPIC" ] && _seg_add "$SEG_TOPIC_BG" "$SEG_TOPIC_FG" "$TOPIC"
     fi
     _seg_add "$SEG_DIR_BG" "$SEG_DIR_FG" "${NF_FOLDER} ${DIR}"
     if [ -n "$BRANCH" ]; then
         local status=""
-        [ -n "$GIT_STATUS" ] && status=" ${CLR_GOLD}${GIT_STATUS}"
-        # Pastel branch capsules need dark ink for the dirty markers too.
-        [ "$THEME_STYLE" = "pill" ] && [ -n "$status" ] && status=" ${SEG_INK}${GIT_STATUS}"
+        # Pastel branch capsules default to dark ink for the dirty markers.
+        [ -n "$GIT_STATUS" ] && status=" ${SEG_DIRTY_FG}${GIT_STATUS}"
         _seg_add "$SEG_BRANCH_BG" "$SEG_BRANCH_FG" "${NF_GIT} ${BRANCH}${status}"
     fi
     [ "$LAYOUT" = "phone" ] && [ -n "$PEER_SEG" ] && _seg_add "$SEG_PEER_BG" "$PEER_FG" "$PEER_SEG"
@@ -1946,22 +2017,22 @@ assemble_l1() {
     if [ "$LAYOUT" = "phone" ]; then
         L1C+=" ${TXT_FG}${NF_FOLDER} ${DIR} ${B}"
         if [ -n "$BRANCH" ]; then
-            L1C+="${SEP}${B} ${TXT_FG}${NF_GIT} ${BRANCH}${B}"
-            [ -n "$GIT_STATUS" ] && L1C+=" ${TXT_FG}${GIT_STATUS}${B}"
+            L1C+="${SEP}${B} ${L1_BRANCH_FG}${NF_GIT} ${BRANCH}${B}"
+            [ -n "$GIT_STATUS" ] && L1C+=" ${L1_DIRTY_FG}${GIT_STATUS}${B}"
         fi
         [ -n "$PEER_SEG" ] && L1C+=" ${PEER_SEG}${B}"
         L1C+="$GH_SEG"
         L1C+=" "
         return
     fi
-    [ -n "$SESSION_HANDLE" ] && L1C+=" ${TXT_BOLD}@${SESSION_HANDLE}${B}"
+    [ -n "$SESSION_HANDLE" ] && L1C+=" ${L1_HANDLE_FG}@${SESSION_HANDLE}${B}"
     [ -n "$PEER_SEG" ] && L1C+=" ${PEER_SEG}${B}"
     if [ -n "$SESSION_HANDLE" ] || [ -n "$PEER_SEG" ]; then L1C+=" ${SEP}${B}"; fi
     [ -n "$TOPIC" ] && L1C+=" ${TXT_BOLD}${TOPIC}${B} ${SEP}${B}"
     L1C+=" ${TXT_FG}${NF_FOLDER} ${DIR} ${B}"
     if [ -n "$BRANCH" ]; then
-        L1C+="${SEP}${B} ${TXT_FG}${NF_GIT} ${BRANCH}${B}"
-        [ -n "$GIT_STATUS" ] && L1C+=" ${TXT_FG}${GIT_STATUS}${B}"
+        L1C+="${SEP}${B} ${L1_BRANCH_FG}${NF_GIT} ${BRANCH}${B}"
+        [ -n "$GIT_STATUS" ] && L1C+=" ${L1_DIRTY_FG}${GIT_STATUS}${B}"
     fi
     L1C+="$GH_SEG"
     [ -n "$AGENT" ] && L1C+=" ${TXT_FG}${AGENT}${B}"

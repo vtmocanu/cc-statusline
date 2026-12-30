@@ -4045,7 +4045,7 @@ theme_right_contrast_tests() {
     jq -n --arg cwd "$repo" --argjson pid "$$" \
         '{cwd:$cwd,pid:$pid,sessionId:"theme-idle",status:"idle",name:"idle"}' >"$reg/idle.json"
     printf 'v99.0.0\n' >"$d/update"
-    for theme in tokyo-night tokyo-day tokyo-auto gruvbox dracula catppuccin; do
+    for theme in tokyo-night tokyo-day tokyo-auto gruvbox dracula catppuccin lumen-dark lumen-light halo-dark halo-light; do
         (cd "$SCRATCH" && STATUSLINE_THEME="$theme" STATUSLINE_WIDTH=200 STATUSLINE_HYPERLINKS=0 \
             CC_STATUSLINE_SESSIONS_DIR="$reg" CC_STATUSLINE_PROJECTS_DIR="$d/no-projects" \
             CC_STATUSLINE_UPDATE_CACHE="$d/update" bash "$STATUSLINE" <"$fixture" >"$out" 2>"$err")
@@ -4055,6 +4055,10 @@ theme_right_contrast_tests() {
             gruvbox) bg="214;93;14"; peer_bg="80;73;69" ;;
             dracula) bg="68;71;90"; peer_bg="68;71;90" ;;
             catppuccin) bg="249;226;175"; peer_bg="49;50;68" ;;
+            lumen-dark) bg="34;38;46"; peer_bg="27;30;37" ;;
+            lumen-light) bg="220;220;226"; peer_bg="228;228;233" ;;
+            halo-dark) bg="143;196;255"; peer_bg="36;40;56" ;;
+            halo-light) bg="63;111;216"; peer_bg="230;231;238" ;;
         esac
         idle=$(head -1 "$out" | perl -CS -ne 'print $1 if /\e\[38;2;([0-9;]+)m\x{25cb}1/')
         upd=$(head -1 "$out" | perl -CS -ne 'print $1 if /\e\[38;2;([0-9;]+)m(?:\e\[1m)?\x{21e1}/')
@@ -4074,7 +4078,7 @@ theme_tests() {
     export CC_STATUSLINE_RL_KEY CC_STATUSLINE_RL_CACHE
     mkdir -p "$SCRATCH"
     printf '\ntheme matrix and phone sweep\n'
-    local themes="classic hue-dark nord phosphor synthwave tokyo-night tokyo-day tokyo-auto gruvbox dracula catppuccin default"
+    local themes="classic hue-dark nord phosphor synthwave tokyo-night tokyo-day tokyo-auto gruvbox dracula catppuccin lumen-dark lumen-light halo-dark halo-light mono-dark mono-light mono-auto default"
     local theme f w SAFE_WIDTH
     local worker_slots
     worker_slots=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || printf '1')
@@ -4157,7 +4161,7 @@ theme_tests() {
     printf '{"sessionId":"test-session-name","name":"theme-handle"}\n' >"$CC_STATUSLINE_SESSIONS_DIR/handle.json"
     local out="$SCRATCH/theme-contract.out" err="$SCRATCH/theme-contract.err" rc
     local base="" actual name
-    for theme in classic tokyo-night tokyo-day tokyo-auto gruvbox dracula catppuccin; do
+    for theme in classic tokyo-night tokyo-day tokyo-auto gruvbox dracula catppuccin lumen-dark lumen-light halo-dark halo-light mono-dark mono-light mono-auto; do
         (cd "$SCRATCH" && STATUSLINE_THEME="$theme" STATUSLINE_WIDTH=600 STATUSLINE_LAYOUT=wide \
             bash "$STATUSLINE" <"$fixture" >"$out" 2>"$err")
         rc=$?; name="theme-$theme-content"
@@ -4306,16 +4310,29 @@ theme_tests() {
     done
 
     # Auto uses exactly the named palette in both resolved appearances.
-    local appearance resolved auto_base="$SCRATCH/auto-base"
-    for appearance in dark light; do
-        case "$appearance" in dark) resolved=tokyo-night ;; *) resolved=tokyo-day ;; esac
-        for layout in wide phone; do
-            (cd "$SCRATCH" && CC_STATUSLINE_APPEARANCE="$appearance" STATUSLINE_THEME="$resolved" \
-                STATUSLINE_LAYOUT="$layout" bash "$STATUSLINE" <"$fixture" >"$auto_base" 2>"$err")
-            (cd "$SCRATCH" && CC_STATUSLINE_APPEARANCE="$appearance" STATUSLINE_THEME=tokyo-auto \
-                STATUSLINE_LAYOUT="$layout" bash "$STATUSLINE" <"$fixture" >"$out" 2>"$err")
-            if [ "$?" = 0 ] && [ ! -s "$err" ] && cmp -s "$out" "$auto_base"; then _rl_pass "theme-auto-$appearance-$layout"
-            else _rl_fail "theme-auto-$appearance-$layout" "auto differs from $resolved"; fi
+    # The default alias and unknown names follow the same resolution as mono-auto.
+    local appearance resolved family auto auto_base="$SCRATCH/auto-base"
+    for family in tokyo mono; do
+        for appearance in dark light; do
+            case "$family-$appearance" in
+                tokyo-dark) resolved=tokyo-night ;;
+                tokyo-light) resolved=tokyo-day ;;
+                *) resolved="$family-$appearance" ;;
+            esac
+            for layout in wide phone; do
+                (cd "$SCRATCH" && CC_STATUSLINE_APPEARANCE="$appearance" STATUSLINE_THEME="$resolved" \
+                    STATUSLINE_LAYOUT="$layout" bash "$STATUSLINE" <"$fixture" >"$auto_base" 2>"$err")
+                (cd "$SCRATCH" && CC_STATUSLINE_APPEARANCE="$appearance" STATUSLINE_THEME="$family-auto" \
+                    STATUSLINE_LAYOUT="$layout" bash "$STATUSLINE" <"$fixture" >"$out" 2>"$err")
+                if [ "$?" = 0 ] && [ ! -s "$err" ] && cmp -s "$out" "$auto_base"; then _rl_pass "theme-$family-auto-$appearance-$layout"
+                else _rl_fail "theme-$family-auto-$appearance-$layout" "auto differs from $resolved"; fi
+            done
+            for auto in "$family-auto" default bogus; do
+                [ "$family" = mono ] || [ "$auto" = "$family-auto" ] || continue
+                actual=$(CC_STATUSLINE_APPEARANCE="$appearance" bash "$STATUSLINE" --resolve-theme "$auto" 2>"$err")
+                if [ "$actual" = "$resolved" ] && [ ! -s "$err" ]; then _rl_pass "theme-resolve-$auto-$appearance"
+                else _rl_fail "theme-resolve-$auto-$appearance" "wanted $resolved, got $actual"; fi
+            done
         done
     done
 
@@ -4328,7 +4345,13 @@ theme_tests() {
             nord) dim=$'\e[38;2;96;106;128m' ;;
             phosphor) dim=$'\e[38;2;42;116;60m' ;;
             synthwave) dim=$'\e[38;2;107;91;133m' ;;
-            tokyo-night|tokyo-auto|default) dim=$'\e[38;2;96;105;135m' ;;
+            tokyo-night|tokyo-auto) dim=$'\e[38;2;96;105;135m' ;;
+            mono-dark|mono-auto|default) dim=$'\e[38;2;100;107;117m' ;;
+            mono-light) dim=$'\e[38;2;122;127;137m' ;;
+            lumen-dark) dim=$'\e[38;2;111;118;129m' ;;
+            lumen-light) dim=$'\e[38;2;115;120;130m' ;;
+            halo-dark) dim=$'\e[38;2;131;136;160m' ;;
+            halo-light) dim=$'\e[38;2;108;113;132m' ;;
             tokyo-day) dim=$'\e[38;2;104;112;154m' ;;
             gruvbox) dim=$'\e[38;2;131;117;103m' ;;
             dracula) dim=$'\e[38;2;98;114;164m' ;;
@@ -4413,7 +4436,7 @@ theme_chooser_tests() {
         rc=$?
     }
     _choose current
-    if [ "$rc" = 0 ] && [ "$(cat "$out")" = 'tokyo-auto (now: night) (default)' ]; then _rl_pass chooser-current-default
+    if [ "$rc" = 0 ] && [ "$(cat "$out")" = 'mono-auto (now: dark) (default)' ]; then _rl_pass chooser-current-default
     else _rl_fail chooser-current-default "unexpected current selection"; fi
     _choose set nord
     if [ "$rc" = 0 ] && [ "$(cat "$file")" = nord ]; then _rl_pass chooser-set
@@ -4422,13 +4445,13 @@ theme_chooser_tests() {
     if [ "$(cat "$out")" = 'nord (file)' ]; then _rl_pass chooser-current-file
     else _rl_fail chooser-current-file "saved source not reported"; fi
     _choose list
-    if [ "$(wc -l <"$out" | tr -d ' ')" = 12 ] && _has "$(cat "$out")" '● nord (current)'; then _rl_pass chooser-list
+    if [ "$(wc -l <"$out" | tr -d ' ')" = 19 ] && _has "$(cat "$out")" '● nord (current)'; then _rl_pass chooser-list
     else _rl_fail chooser-list "theme list or current marker wrong"; fi
     STATUSLINE_THEME=dracula _choose current
     if [ "$(cat "$out")" = 'dracula (env)' ]; then _rl_pass chooser-current-env
     else _rl_fail chooser-current-env "environment did not win"; fi
     STATUSLINE_THEME=bogus _choose current
-    if [ "$(cat "$out")" = 'tokyo-auto (now: night) (env)' ]; then _rl_pass chooser-unknown-env
+    if [ "$(cat "$out")" = 'mono-auto (now: dark) (env)' ]; then _rl_pass chooser-unknown-env
     else _rl_fail chooser-unknown-env "invalid environment did not select default"; fi
     _choose set bogus
     if [ "$rc" -ne 0 ] && [ "$(cat "$file")" = nord ]; then _rl_pass chooser-invalid
@@ -4447,7 +4470,7 @@ theme_chooser_tests() {
 
     # Real previews use scratch HOME/cache/fetch seams, including under C locale.
     _choose preview
-    if [ "$rc" = 0 ] && [ ! -s "$err" ] && [ "$(wc -l <"$out" | tr -d ' ')" = 36 ] \
+    if [ "$rc" = 0 ] && [ ! -s "$err" ] && [ "$(wc -l <"$out" | tr -d ' ')" = 57 ] \
         && ! compgen -G "$d/tmp/cc-statusline-preview.*" >/dev/null; then _rl_pass chooser-preview-all
     else _rl_fail chooser-preview-all "preview contract or cleanup failed: $(head -1 "$err")"; fi
     _choose preview nord
@@ -4493,8 +4516,8 @@ theme_chooser_tests() {
     if cmp -s "$out" "$base"; then _rl_pass theme-file-garbage; else _rl_fail theme-file-garbage "garbage file did not select default"; fi
     printf '\033[31mnord\n' >"$file"; _theme_saved_render
     if cmp -s "$out" "$base"; then _rl_pass theme-file-control-bytes; else _rl_fail theme-file-control-bytes "control bytes selected a theme"; fi
-    STATUSLINE_THEME=tokyo-auto _theme_saved_render
-    if cmp -s "$out" "$base"; then _rl_pass theme-default-alias; else _rl_fail theme-default-alias "default differs from tokyo-auto"; fi
+    STATUSLINE_THEME=mono-auto _theme_saved_render
+    if cmp -s "$out" "$base"; then _rl_pass theme-default-alias; else _rl_fail theme-default-alias "default differs from mono-auto"; fi
     rm -f "$file"
     mkdir -p "$HOME/.claude"
     printf '{}\n' >"$HOME/.claude/statusline-color-overrides.json"
@@ -4518,12 +4541,15 @@ theme_chooser_tests() {
     if [ "$(cat "$out")" = 'classic (default: overrides file)' ]; then _rl_pass chooser-classic-migration
     else _rl_fail chooser-classic-migration "migration source not reported"; fi
     STATUSLINE_THEME=default _choose current
-    if [ "$(cat "$out")" = 'tokyo-auto (now: night) (env)' ]; then _rl_pass chooser-explicit-default
+    if [ "$(cat "$out")" = 'mono-auto (now: dark) (env)' ]; then _rl_pass chooser-explicit-default
     else _rl_fail chooser-explicit-default "explicit alias did not win"; fi
     rm -f "$chooser_home/.claude/statusline-color-overrides.json"
     CC_STATUSLINE_APPEARANCE=light _choose current
-    if [ "$(cat "$out")" = 'tokyo-auto (now: day) (default)' ]; then _rl_pass chooser-auto-day
+    if [ "$(cat "$out")" = 'mono-auto (now: light) (default)' ]; then _rl_pass chooser-auto-day
     else _rl_fail chooser-auto-day "auto resolved variant not reported"; fi
+    CC_STATUSLINE_APPEARANCE=light STATUSLINE_THEME=tokyo-auto _choose current
+    if [ "$(cat "$out")" = 'tokyo-auto (now: day) (env)' ]; then _rl_pass chooser-tokyo-auto-day
+    else _rl_fail chooser-tokyo-auto-day "explicit tokyo-auto variant not reported"; fi
     printf 'nord\n' >"$file"
     _choose reset
     if [ "$rc" = 0 ] && [ ! -e "$file" ]; then _rl_pass chooser-reset; else _rl_fail chooser-reset "saved theme not removed"; fi
@@ -4544,7 +4570,7 @@ theme_chooser_tests() {
     else _rl_fail chooser-save-overridden "override apply warning absent"; fi
     printf '{"statusLine":{"command":"env STATUSLINE_THEME=bogus cc-statusline"}}\n' >"$chooser_home/.claude/settings.json"
     _choose current
-    if [ "$(cat "$out")" = 'tokyo-auto (now: night) (settings)' ]; then _rl_pass chooser-current-settings-unknown
+    if [ "$(cat "$out")" = 'mono-auto (now: dark) (settings)' ]; then _rl_pass chooser-current-settings-unknown
     else _rl_fail chooser-current-settings-unknown "invalid settings did not choose default"; fi
     jq -n --arg command "env STATUSLINE_THEME='tokyo-night' cc-statusline" '{statusLine:{command:$command}}' >"$chooser_home/.claude/settings.json"
     _choose current
@@ -4556,7 +4582,7 @@ theme_chooser_tests() {
     else _rl_fail chooser-current-settings-not-assignment "quoted command text treated as assignment"; fi
     jq -n --arg command 'STATUSLINE_THEME=$(touch NEVER_EXECUTE_SETTINGS) cc-statusline' '{statusLine:{command:$command}}' >"$chooser_home/.claude/settings.json"
     _choose current
-    if [ "$(cat "$out")" = 'tokyo-auto (now: night) (settings)' ] && [ ! -e "$SCRATCH/NEVER_EXECUTE_SETTINGS" ]; then _rl_pass chooser-current-settings-no-eval
+    if [ "$(cat "$out")" = 'mono-auto (now: dark) (settings)' ] && [ ! -e "$SCRATCH/NEVER_EXECUTE_SETTINGS" ]; then _rl_pass chooser-current-settings-no-eval
     else _rl_fail chooser-current-settings-no-eval "settings command was executed or expanded"; fi
     printf '{"statusLine":{"command":"cc-statusline","refreshInterval":120}}\n' >"$chooser_home/.claude/settings.json"
     _choose set nord
@@ -4659,7 +4685,7 @@ TITLE
     else _rl_fail chooser-dev-renderer-names "chooser did not use selected renderer's names"; fi
     printf '%s\ngarbage\n' "$dev" >"$cfg/cc-statusline/dev-dir"
     HOME="$chooser_home" XDG_CONFIG_HOME="$cfg" CC_STATUSLINE_DEV_DIR='' "$chooser" list >"$out" 2>"$err"
-    if [ "$?" = 0 ] && [ "$(wc -l <"$out" | tr -d ' ')" = 12 ]; then _rl_pass chooser-dev-file-multiline
+    if [ "$?" = 0 ] && [ "$(wc -l <"$out" | tr -d ' ')" = 19 ]; then _rl_pass chooser-dev-file-multiline
     else _rl_fail chooser-dev-file-multiline "malformed dev-dir differs from brew wrapper fallback"; fi
 
     # Exercise the installer archive flow using the exact working-tree scripts
@@ -4674,7 +4700,7 @@ TITLE
     if [ "$?" = 0 ] && [ -x "$prefix/cc-statusline-theme" ]; then _rl_pass chooser-install
     else _rl_fail chooser-install "installer did not package chooser: $(head -1 "$err")"; fi
     HOME="$chooser_home" XDG_CONFIG_HOME="$d/install-config" CC_STATUSLINE_DEV_DIR='' "$prefix/cc-statusline-theme" current >"$out" 2>"$err"
-    if [ "$?" = 0 ] && [ "$(cat "$out")" = 'tokyo-auto (now: night) (default)' ]; then _rl_pass chooser-installed-sibling
+    if [ "$?" = 0 ] && [ "$(cat "$out")" = 'mono-auto (now: dark) (default)' ]; then _rl_pass chooser-installed-sibling
     else _rl_fail chooser-installed-sibling "installed chooser cannot resolve sibling renderer"; fi
     # An older archived HEAD without the chooser must still install successfully.
     HOME="$git_home" git -C "$repo" rm -q --cached cc-statusline-theme

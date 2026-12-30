@@ -162,8 +162,8 @@ The key is the project root (resolved via `git rev-parse --show-toplevel`); the 
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `STATUSLINE_THEME` | `tokyo-auto` | Select a built-in theme (see Themes below). Overrides the saved theme file; unknown or empty values use `tokyo-auto`. `default` is an alias for `tokyo-auto`. |
-| `CC_STATUSLINE_APPEARANCE` | auto | Force `dark` or `light` for Tokyo Auto, useful for previews and tests. |
+| `STATUSLINE_THEME` | `mono-auto` | Select a built-in theme (see Themes below). Overrides the saved theme file; unknown or empty values use `mono-auto`. `default` is an alias for `mono-auto`. |
+| `CC_STATUSLINE_APPEARANCE` | auto | Force `dark` or `light` for the `-auto` themes, useful for previews and tests. |
 | `CC_STATUSLINE_APPEARANCE_CACHE` | private state dir | Override the appearance cache path for tests or integrations. |
 | `STATUSLINE_WIDTH` | `110` | Maximum visible columns per line, and a hard cap: when Claude Code reports a narrower viewport (see below), the render follows the viewport instead. Lower this if you see line 2 disappearing. |
 | `STATUSLINE_LAYOUT` | `auto` | `phone` or `wide` forces a layout; `auto` picks from the reported viewport width. |
@@ -234,15 +234,20 @@ sessions update on your next message.
 An explicit `STATUSLINE_THEME` assignment in `statusLine.command` wins over the
 saved file. The chooser recognizes leading literal assignments, optionally
 following `env`, without evaluating or expanding the command. Its own shell
-`STATUSLINE_THEME` is next, then the saved file, then `tokyo-auto`. The chooser
+`STATUSLINE_THEME` is next, then the saved file, then `mono-auto`. The chooser
 shows that source and warns when settings prevent a saved choice from applying.
-Unknown or empty choices use `tokyo-auto`; `default` is an alias for it. With no
+Unknown or empty choices use `mono-auto`; `default` is an alias for it. With no
 explicit choice, an existing color-overrides file retains `classic`.
 
-`tokyo-auto` follows the host OS appearance, selecting `tokyo-night` or
-`tokyo-day`; it does not inspect the terminal background. Appearance is cached
-for 60 seconds and refreshed on a subsequent redraw. Missing tools and failed
-probes fall back to Night. `current` and the picker show the resolved variant.
+`mono-auto` and `tokyo-auto` follow the host OS appearance, selecting
+`mono-dark` or `mono-light`, and `tokyo-night` or `tokyo-day`; they do not
+inspect the terminal background. Appearance is cached for 60 seconds and
+refreshed on a subsequent redraw. Missing tools and failed probes fall back to
+the dark variant. `current` and the picker show the resolved variant.
+
+The Mono themes paint no background, so they sit on whatever your terminal
+shows. If your terminal profile does not follow the OS appearance, pick
+`mono-dark` or `mono-light` explicitly.
 
 You can also select a theme directly in your statusline command:
 
@@ -252,6 +257,9 @@ STATUSLINE_THEME=tokyo-night cc-statusline
 
 | Theme | Appearance |
 |-------|------------|
+| `mono-auto` | The default. Follows OS dark/light appearance, with a 60-second cache. |
+| `mono-dark` | No backgrounds: gray text hierarchy, one indigo accent, color only for state. |
+| `mono-light` | The same restrained look with dark ink for light terminals. |
 | `classic` | The original look: per-project hue, slanted caps, black second line. |
 | `hue-dark` | Project hue on a dark tint, with vertical edge caps. |
 | `nord` | Transparent backgrounds and a restrained Nordic palette. |
@@ -263,7 +271,11 @@ STATUSLINE_THEME=tokyo-night cc-statusline
 | `gruvbox` | Warm earth tones, hard arrows, and block bars. |
 | `dracula` | Purple and pink segments, with flame joins. |
 | `catppuccin` | Mocha pastel capsules and round bars. |
-| `default` | Alias for `tokyo-auto`. |
+| `lumen-dark` | Tinted chips with a solid indigo handle, and an unboxed second line. |
+| `lumen-light` | Lumen's chips on light surfaces. |
+| `halo-dark` | Solid capsules on a rose, peach, sand and mint ramp. |
+| `halo-light` | Halo's ramp in deeper tones with white ink. |
+| `default` | Alias for `mono-auto`. |
 
 Classic retains the existing output byte for byte. Project color overrides
 and project hues apply to `classic` and `hue-dark`; the other themes use fixed
