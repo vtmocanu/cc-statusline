@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [v3.14.0] - 2026-12-30
+
+A new default theme, Mono, in dark, light and auto modes.
+
+### Added
+- `mono-dark`, `mono-light` and `mono-auto`: no painted backgrounds, a gray text hierarchy, one indigo accent on the session handle, and color only where it carries state (dirty markers, usage, alerts). Bars draw usage with `━` on a thinner `─` track, so the fill boundary is visible without relying on color. Primary text uses the terminal's own foreground color, so the session, topic and directory stay readable even when the OS appearance and the terminal background disagree; if your terminal does not follow the OS, choose `mono-dark` or `mono-light` explicitly.
+- `lumen-dark` and `lumen-light`: tinted chips with a solid indigo handle and an unboxed second line.
+- `halo-dark` and `halo-light`: solid capsules on a rose, peach, sand and mint ramp.
+
+### Changed
+- The default theme is now `mono-auto`, which follows the OS appearance like `tokyo-auto` does. `default`, unknown and empty choices resolve to it. If you never chose a theme, the statusline changes look on upgrade; run `cc-statusline-theme set tokyo-auto` to keep the previous one. A saved or explicit `tokyo-auto`, and the `classic` fallback for an existing color-overrides file, are unchanged.
+
 ## [v3.13.0] - 2026-12-26
 
 The statusline works with GLM and other models run through claudish.
@@ -424,7 +436,8 @@ Initial public release. Imported from a private mackup repo where the script liv
 - Terminal tab title set from the topic or directory.
 - Width-aware truncation of K8s context, branch, and topic to keep line 1 under the soft limit before Claude Code's `cli-truncate` drops line 2.
 
-[Unreleased]: https://github.com/vtmocanu/cc-statusline/compare/v3.13.0...HEAD
+[Unreleased]: https://github.com/vtmocanu/cc-statusline/compare/v3.14.0...HEAD
+[v3.14.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.13.0...v3.14.0
 [v3.13.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.12.0...v3.13.0
 [v3.12.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.11.0...v3.12.0
 [v3.11.0]: https://github.com/vtmocanu/cc-statusline/compare/v3.10.0...v3.11.0

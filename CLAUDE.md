@@ -240,7 +240,8 @@ for background resets, caps and separators. Classic tokens must reproduce the
 original bytes, including escape spelling and order. Only `classic` and
 `hue-dark` read project color overrides. Flat themes reuse the original line-1
 builder; segmented themes assemble every cap and join before measurement and
-use the same truncation ladder. OSC 8 wrappers remain confined to fixed glyphs.
+use the same truncation ladder. OSC 8 wrappers remain confined to fixed text
+that is never sliced (status glyphs and the update notice).
 
 Per-role inks are optional tokens that default to the style's shared ink, so
 older themes keep their bytes: `L1_HANDLE_FG`, `L1_BRANCH_FG`, `L1_DIRTY_FG`
