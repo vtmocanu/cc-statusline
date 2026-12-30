@@ -4058,7 +4058,7 @@ theme_right_contrast_tests() {
             lumen-dark) bg="34;38;46"; peer_bg="27;30;37" ;;
             lumen-light) bg="220;220;226"; peer_bg="228;228;233" ;;
             halo-dark) bg="143;196;255"; peer_bg="36;40;56" ;;
-            halo-light) bg="63;111;216"; peer_bg="230;231;238" ;;
+            halo-light) bg="58;102;204"; peer_bg="230;231;238" ;;
         esac
         idle=$(head -1 "$out" | perl -CS -ne 'print $1 if /\e\[38;2;([0-9;]+)m\x{25cb}1/')
         upd=$(head -1 "$out" | perl -CS -ne 'print $1 if /\e\[38;2;([0-9;]+)m(?:\e\[1m)?\x{21e1}/')
@@ -4336,6 +4336,18 @@ theme_tests() {
         done
     done
 
+    # Mono paints no surface, so its primary text must be the terminal's own
+    # foreground: a fixed ink would vanish when OS and terminal disagree.
+    local mono_l1
+    for theme in mono-dark mono-light; do
+        (cd "$SCRATCH" && STATUSLINE_THEME="$theme" STATUSLINE_WIDTH=600 STATUSLINE_LAYOUT=wide \
+            bash "$STATUSLINE" <"$fixture" >"$out" 2>"$err")
+        mono_l1=$(head -1 "$out")
+        if [ ! -s "$err" ] && _has "$mono_l1" $'\e[39m\e[1mTheme topic' \
+            && ! _has "$mono_l1" $'\e[48;2;'; then _rl_pass "theme-$theme-terminal-foreground"
+        else _rl_fail "theme-$theme-terminal-foreground" "topic is not default-foreground text on an unpainted line"; fi
+    done
+
     # Held GPT context uses the theme's dim token in both layouts.
     local tr="$SCRATCH/theme-ctx.jsonl" snap dim layout raw
     for theme in $themes; do
@@ -4346,12 +4358,12 @@ theme_tests() {
             phosphor) dim=$'\e[38;2;42;116;60m' ;;
             synthwave) dim=$'\e[38;2;107;91;133m' ;;
             tokyo-night|tokyo-auto) dim=$'\e[38;2;96;105;135m' ;;
-            mono-dark|mono-auto|default) dim=$'\e[38;2;100;107;117m' ;;
-            mono-light) dim=$'\e[38;2;122;127;137m' ;;
-            lumen-dark) dim=$'\e[38;2;111;118;129m' ;;
-            lumen-light) dim=$'\e[38;2;115;120;130m' ;;
-            halo-dark) dim=$'\e[38;2;131;136;160m' ;;
-            halo-light) dim=$'\e[38;2;108;113;132m' ;;
+            mono-dark|mono-auto|default) dim=$'\e[38;2;125;132;144m' ;;
+            mono-light) dim=$'\e[38;2;102;107;117m' ;;
+            lumen-dark) dim=$'\e[38;2;139;145;156m' ;;
+            lumen-light) dim=$'\e[38;2;92;97;107m' ;;
+            halo-dark) dim=$'\e[38;2;146;151;174m' ;;
+            halo-light) dim=$'\e[38;2;95;100;119m' ;;
             tokyo-day) dim=$'\e[38;2;104;112;154m' ;;
             gruvbox) dim=$'\e[38;2;131;117;103m' ;;
             dracula) dim=$'\e[38;2;98;114;164m' ;;
@@ -4550,6 +4562,11 @@ theme_chooser_tests() {
     CC_STATUSLINE_APPEARANCE=light STATUSLINE_THEME=tokyo-auto _choose current
     if [ "$(cat "$out")" = 'tokyo-auto (now: day) (env)' ]; then _rl_pass chooser-tokyo-auto-day
     else _rl_fail chooser-tokyo-auto-day "explicit tokyo-auto variant not reported"; fi
+    # A saved tokyo-auto predates the Mono default and must keep applying.
+    printf 'tokyo-auto\n' >"$file"
+    _choose current
+    if [ "$(cat "$out")" = 'tokyo-auto (now: night) (file)' ]; then _rl_pass chooser-saved-tokyo-auto
+    else _rl_fail chooser-saved-tokyo-auto "saved tokyo-auto was not kept"; fi
     printf 'nord\n' >"$file"
     _choose reset
     if [ "$rc" = 0 ] && [ ! -e "$file" ]; then _rl_pass chooser-reset; else _rl_fail chooser-reset "saved theme not removed"; fi
@@ -4687,6 +4704,27 @@ TITLE
     HOME="$chooser_home" XDG_CONFIG_HOME="$cfg" CC_STATUSLINE_DEV_DIR='' "$chooser" list >"$out" 2>"$err"
     if [ "$?" = 0 ] && [ "$(wc -l <"$out" | tr -d ' ')" = 19 ]; then _rl_pass chooser-dev-file-multiline
     else _rl_fail chooser-dev-file-multiline "malformed dev-dir differs from brew wrapper fallback"; fi
+    # A dev override can point at a renderer older than Mono: the chooser then
+    # reports that renderer's default, including for an unsupported mono-auto.
+    local old="$d/old-dev" old_cfg="$d/old-xdg" choice
+    mkdir -p "$old" "$old_cfg"
+    cat >"$old/statusline.sh" <<'OLD'
+#!/bin/sh
+if [ "$1" = --resolve-theme ]; then echo tokyo-night; exit 0; fi
+printf 'tokyo-night\ntokyo-day\ntokyo-auto\ndefault\n'
+OLD
+    chmod +x "$old/statusline.sh"
+    for choice in unset default mono-auto; do
+        if [ "$choice" = unset ]; then
+            HOME="$chooser_home" XDG_CONFIG_HOME="$old_cfg" CC_STATUSLINE_DEV_DIR="$old" \
+                "$chooser" current >"$out" 2>"$err"; rc=$?; actual='tokyo-auto (now: night) (default)'
+        else
+            HOME="$chooser_home" XDG_CONFIG_HOME="$old_cfg" CC_STATUSLINE_DEV_DIR="$old" STATUSLINE_THEME="$choice" \
+                "$chooser" current >"$out" 2>"$err"; rc=$?; actual='tokyo-auto (now: night) (env)'
+        fi
+        if [ "$rc" = 0 ] && [ "$(cat "$out")" = "$actual" ]; then _rl_pass "chooser-old-renderer-$choice"
+        else _rl_fail "chooser-old-renderer-$choice" "wanted $actual, got $(cat "$out")"; fi
+    done
 
     # Exercise the installer archive flow using the exact working-tree scripts
     # in a disposable checkout. No host install or release tags are involved.

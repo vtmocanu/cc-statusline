@@ -1695,7 +1695,7 @@ case "$THEME" in
         CAP2_L="${CAP2_FG}${SEG_PILL_L}"; CAP2_R="${CAP2_FG}${SEG_PILL_R}"
         ;;
     lumen-dark)  # Tinted identity chips, one solid accent, unboxed telemetry.
-        _theme_palette 0d1117 edeef0 43484e 0d1117 b4b9c1 6f7681 3dd68c ffc53d ff8a8a 70b8ff
+        _theme_palette 0d1117 edeef0 43484e 0d1117 b4b9c1 8b919c 3dd68c ffc53d ff8a8a 70b8ff
         _theme_roles 5b5bd6 23264f 22262e 22262e 1b1e25 1b1e25 22262e
         BG2="\033[49m"; CAP2_L=""; CAP2_R=""; L2_PLAIN=1
         _theme_fg SEG_INK ffffff; SEG_HANDLE_FG="${SEG_INK}\033[1m"
@@ -1705,7 +1705,7 @@ case "$THEME" in
         BAR_FILL="━"; BAR_EMPTY="━"; _theme_fg BAR_TRACK 2e333b
         ;;
     lumen-light)
-        _theme_palette f2f1ef 1c2024 c4c6cf f2f1ef 3d424a 737882 1a7f4e 9a5b00 c62a2f 0b68a8
+        _theme_palette f2f1ef 1c2024 c4c6cf f2f1ef 3d424a 5c616b 156b40 8a5200 b8232a 0a5f9a
         _theme_roles 5b5bd6 dfe0ff dcdce2 dcdce2 e4e4e9 e4e4e9 dcdce2
         BG2="\033[49m"; CAP2_L=""; CAP2_R=""; L2_PLAIN=1
         _theme_fg SEG_INK ffffff; SEG_HANDLE_FG="${SEG_INK}\033[1m"
@@ -1715,23 +1715,29 @@ case "$THEME" in
         BAR_FILL="━"; BAR_EMPTY="━"; _theme_fg BAR_TRACK cfd0d8
         ;;
     mono-dark)  # No surfaces: gray hierarchy, one accent, color only for state.
-        _theme_palette 000000 e6e8eb 3a3f47 000000 a8adb5 646b75 3dd68c ffc53d ff8a8a 70b8ff
+        _theme_palette 000000 e6e8eb 3a3f47 000000 a8adb5 7d8490 3dd68c ffc53d ff8a8a 70b8ff
         BG1="\033[49m"; BG2="\033[49m"; L2_PLAIN=1
+        # Primary text is the terminal's own foreground, so it stays readable
+        # when the OS appearance and the terminal background disagree.
+        TXT_FG="\033[39m"; TXT_BOLD="\033[39m\033[1m"
         CAP1_L=""; CAP1_R=""; CAP2_L=""; CAP2_R=""
         _theme_fg L1_HANDLE_FG b1a9ff; L1_HANDLE_FG+="\033[1m"
         L1_BRANCH_FG="$L2_TXT"; L1_DIRTY_FG="$CLR_GOLD"
         BAR_FILL="━"; BAR_EMPTY="─"; _theme_fg BAR_TRACK 3a3f47
         ;;
     mono-light)
-        _theme_palette ffffff 1c2024 c4c6cf ffffff 4b5059 7a7f89 1a7f4e 9a5b00 c62a2f 0b68a8
+        _theme_palette ffffff 1c2024 c4c6cf ffffff 4b5059 666b75 156b40 8a5200 b8232a 0a5f9a
         BG1="\033[49m"; BG2="\033[49m"; L2_PLAIN=1
+        # Primary text is the terminal's own foreground, so it stays readable
+        # when the OS appearance and the terminal background disagree.
+        TXT_FG="\033[39m"; TXT_BOLD="\033[39m\033[1m"
         CAP1_L=""; CAP1_R=""; CAP2_L=""; CAP2_R=""
         _theme_fg L1_HANDLE_FG 5753c6; L1_HANDLE_FG+="\033[1m"
         L1_BRANCH_FG="$L2_TXT"; L1_DIRTY_FG="$CLR_GOLD"
         BAR_FILL="━"; BAR_EMPTY="─"; _theme_fg BAR_TRACK c4c6cf
         ;;
     halo-dark)  # Solid capsules on a warm rose-to-mint ramp.
-        _theme_palette 14161f e8e9f0 4a4e5e 242838 dfe1ea 8388a0 8fe0b4 ffd27a ff8fa3 8fc4ff
+        _theme_palette 14161f e8e9f0 4a4e5e 242838 dfe1ea 9297ae 8fe0b4 ffd27a ff8fa3 8fc4ff
         _theme_roles f38ba0 f7a97f f5d08a 9fdcc0 242838 242838 8fc4ff
         _theme_fg SEG_INK 14161f; SEG_DIR_FG="$SEG_INK"; SEG_BRANCH_FG="$SEG_INK"
         SEG_RIGHT_FG="$SEG_INK"; _theme_fg SEG_RIGHT_DIM 3a4a66
@@ -1740,8 +1746,8 @@ case "$THEME" in
         CAP2_L="${CAP2_FG}${SEG_PILL_L}"; CAP2_R="${CAP2_FG}${SEG_PILL_R}"
         ;;
     halo-light)
-        _theme_palette f6f6f9 2a2e3a b4b8c6 e6e7ee 2a2e3a 6c7184 1a7f4e 9a5b00 c62a2f 0b68a8
-        _theme_roles c93d63 cf6a26 a87900 1f8f68 e6e7ee e6e7ee 3f6fd8
+        _theme_palette f6f6f9 2a2e3a b4b8c6 e6e7ee 2a2e3a 5f6477 156b40 8a5200 b8232a 0a5f9a
+        _theme_roles c0365b b4560f 8a6200 177555 e6e7ee e6e7ee 3a66cc
         _theme_fg SEG_INK ffffff; SEG_DIR_FG="$SEG_INK"; SEG_BRANCH_FG="$SEG_INK"
         SEG_RIGHT_FG="$SEG_INK"; _theme_fg SEG_RIGHT_DIM d5def5
         UPD_CLR="${SEG_INK}\033[1m"; THEME_STYLE=pill
