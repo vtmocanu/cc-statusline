@@ -148,8 +148,8 @@ fi
 
 cat <<EOF
 
-cc-statusline now supports themes. The default is tokyo-auto (Tokyo Night,
-or Tokyo Day when your OS is in light mode). Choose one with live previews:
+cc-statusline supports themes. The default is mono-auto (Mono Dark, or
+Mono Light when your OS is in light mode). Choose one with live previews:
 
   "$INSTALL_DIR/cc-statusline-theme"
 

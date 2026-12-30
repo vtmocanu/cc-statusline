@@ -54,9 +54,11 @@ load_settings() {
     REFRESH_INTERVAL=$(jq -r '.statusLine.refreshInterval | select(type == "number" and . > 0 and . == floor)' \
         "$HOME/.claude/settings.json" 2>/dev/null || true)
 }
+# The renderer's default; an older renderer reached through dev-dir may lack it.
+DEFAULT_THEME=default
+if valid mono-auto; then DEFAULT_THEME=mono-auto; elif valid tokyo-auto; then DEFAULT_THEME=tokyo-auto; fi
 current() {
-    CURRENT_THEME=tokyo-auto; CURRENT_SOURCE=default
-    valid tokyo-auto || CURRENT_THEME=default
+    CURRENT_THEME="$DEFAULT_THEME"; CURRENT_SOURCE=default
     if [ "$SETTINGS_THEME_SET" = 1 ]; then
         CURRENT_THEME="$SETTINGS_THEME"; CURRENT_SOURCE=settings
     elif [ "${STATUSLINE_THEME+x}" = x ]; then
@@ -67,17 +69,13 @@ current() {
     elif [ -f "$HOME/.claude/statusline-color-overrides.json" ]; then
         CURRENT_THEME=classic; CURRENT_SOURCE="default: overrides file"
     fi
-    if valid tokyo-auto; then
-        [ "$CURRENT_THEME" != default ] || CURRENT_THEME=tokyo-auto
-        valid "$CURRENT_THEME" || CURRENT_THEME=tokyo-auto
-    else
-        valid "$CURRENT_THEME" || CURRENT_THEME=default
-    fi
+    [ "$CURRENT_THEME" != default ] || CURRENT_THEME="$DEFAULT_THEME"
+    valid "$CURRENT_THEME" || CURRENT_THEME="$DEFAULT_THEME"
     AUTO_VARIANT=night
-    if valid tokyo-auto; then
+    if [ "$DEFAULT_THEME" != default ]; then
         local resolved
-        resolved=$(bash "$RENDERER" --resolve-theme tokyo-auto)
-        [ "$resolved" != tokyo-day ] || AUTO_VARIANT=day
+        resolved=$(bash "$RENDERER" --resolve-theme "$DEFAULT_THEME")
+        case "$resolved" in *-day|*-light) AUTO_VARIANT=day ;; esac
     fi
 }
 source_label() {
@@ -90,7 +88,8 @@ source_label() {
 theme_display() {
     case "$1" in
         tokyo-auto) printf 'tokyo-auto (now: %s)' "${AUTO_VARIANT:-night}" ;;
-        default) if valid tokyo-auto; then printf 'default (alias: tokyo-auto)'; else printf 'default'; fi ;;
+        mono-auto) if [ "${AUTO_VARIANT:-night}" = day ]; then printf 'mono-auto (now: light)'; else printf 'mono-auto (now: dark)'; fi ;;
+        default) if [ "$DEFAULT_THEME" != default ]; then printf 'default (alias: %s)' "$DEFAULT_THEME"; else printf 'default'; fi ;;
         *) printf '%s' "$1" ;;
     esac
 }
@@ -161,10 +160,10 @@ preview() {
     printf 'operational\n' >"$d/svc"; printf 'incident:preview\n' >"$d/gh"; printf 'v99.0.0\n' >"$d/update"
     for theme in "${selected[@]}"; do
         preview_appearance="${CC_STATUSLINE_APPEARANCE:-dark}"
-        if [ "$theme" = tokyo-auto ] || [ "$theme" = default ]; then
-            resolved=$(CC_STATUSLINE_APPEARANCE_CACHE="$d/appearance" bash "$RENDERER" --resolve-theme tokyo-auto)
-            case "$resolved" in tokyo-day) preview_appearance=light ;; *) preview_appearance=dark ;; esac
-        fi
+        case "$theme" in *-auto|default)
+            resolved=$(CC_STATUSLINE_APPEARANCE_CACHE="$d/appearance" bash "$RENDERER" --resolve-theme "$theme")
+            case "$resolved" in *-day|*-light) preview_appearance=light ;; *) preview_appearance=dark ;; esac ;;
+        esac
         [ "$heading" = 0 ] || printf '%s\n' "$theme"
         rendered=$(cd "$repo" && HOME="$d/home" XDG_CONFIG_HOME="$d/xdg" XDG_RUNTIME_DIR="$d/runtime" \
             KUBECONFIG=/dev/null STATUSLINE_THEME="$theme" STATUSLINE_LAYOUT=auto \
